@@ -54,8 +54,10 @@ jobs:
             echo 'Tracked files match ignore rules. Check git ls-files -ci --exclude-standard before release.'
             exit 1
           fi
-          uvx black --check .
-          uvx ruff check --isolated --select E7,E9,F,I,BLE001,S110,S112,SIM,ASYNC,TRY004,C90,PLR0917 --config 'lint.mccabe.max-complexity = 8' --config 'lint.pylint.max-positional-args = 5' .
+          uv lock --check
+          uv build
+          uv run --locked black --check .
+          uv run --locked ruff check .
       - name: Test local tools, isolated demo and client configuration
         run: >-
           uv run --no-project --python ${{ matrix.python }}
@@ -65,4 +67,5 @@ jobs:
         if: matrix.fastmcp == 'fastmcp'
         run: |
           python install.py --demo --client claude-code
+          uv run --no-sync python -c "import importlib.util as u; assert not any(u.find_spec(x) for x in ('playwright','anthropic','pyzbar','PIL'))"
           python install.py --client codex
