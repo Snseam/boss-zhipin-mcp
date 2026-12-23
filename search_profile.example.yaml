@@ -20,7 +20,6 @@ requirements:
     - "Technical background"
 
 filter:
-  max_age: 35
   max_salary_k: 40
   exclude_status: ["暂不考虑"]
 
