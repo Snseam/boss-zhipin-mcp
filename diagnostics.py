@@ -4,6 +4,7 @@ import http.client
 import importlib
 import io
 import json
+import math
 import os
 import platform
 import shutil
@@ -52,11 +53,46 @@ def _dependencies():
     return _item("ok", "核心依赖可以导入。")
 
 
+def _search_limit(key, default, parse):
+    try:
+        value = parse(os.environ.get(key, default))
+        if value >= 0 and math.isfinite(value):
+            return value
+    except (ValueError, OverflowError):
+        raise _invalid_limit(key, parse) from None
+    raise _invalid_limit(key, parse)
+
+
+def _invalid_limit(key, parse):
+    expected = "非负整数" if parse is int else "非负有限数值"
+    return ValueError(f"{key} 无效，请设置为{expected}，或移除此变量以恢复默认值。")
+
+
+def search_limits():
+    return (
+        _search_limit("BOSS_SEARCH_MIN_INTERVAL", "15", float),
+        _search_limit("BOSS_SEARCH_JITTER_MAX", "3", float),
+        _search_limit("BOSS_MAX_SEARCHES_PER_DAY", "60", int),
+    )
+
+
+def _environment():
+    try:
+        search_limits()
+    except ValueError as exc:
+        return _item("error", str(exc))
+    return _item("ok", "搜索间隔和次数上限有效。")
+
+
 def valid_profile(data):
     if not isinstance(data, dict):
         return False
     sections = ("job", "filter", "scoring", "company", "requirements")
     if not all(isinstance(data.get(key, {}), dict) for key in sections):
+        return False
+    if not all(
+        isinstance(data.get("job", {}).get(key, ""), str) for key in ("city", "title")
+    ):
         return False
     lists = [data.get("keywords", []), data.get("filter", {}).get("exclude_status", [])]
     for field in ("tech_keywords", "domain_keywords", "bonus_keywords"):
@@ -95,7 +131,8 @@ def _profile():
         return _item("error", "无法读取岗位配置，请检查 YAML 语法、编码和权限。")
     if not valid_profile(data):
         return _item(
-            "error", "岗位配置结构不正确，请对照示例检查关键词列表和筛选参数。"
+            "error",
+            "岗位配置无效：job.city 和 job.title 须为字符串，请同时核对关键词列表和筛选参数。",
         )
     return _item("ok", "岗位配置可读取。")
 
@@ -204,6 +241,7 @@ def _checks():
             else _item("error", "请使用 Python 3.12 或更高版本。")
         ),
         "dependencies": _dependencies(),
+        "environment": _environment(),
         "profile": _profile(),
         "database": _database(),
         "chrome": (

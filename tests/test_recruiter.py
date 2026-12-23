@@ -1360,3 +1360,33 @@ def test_rc_new_store_cannot_reuse_old_epoch(app, tmp_path):
     token = call(app.boss_clear_dedup, **args)["confirmation_token"]
     call(app.boss_clear_dedup, **args, confirmation_token=token)
     assert call(app.boss_query_db, since=start)[0]["resync_required"]
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("BOSS_SEARCH_MIN_INTERVAL", "nan"),
+        ("BOSS_SEARCH_JITTER_MAX", "-1"),
+        ("BOSS_MAX_SEARCHES_PER_DAY", "not-a-number"),
+        ("BOSS_MAX_SEARCHES_PER_DAY", "-5"),
+    ],
+)
+def test_rc_invalid_environment_fails_before_startup(
+    app, tmp_path, monkeypatch, key, value
+):
+    monkeypatch.setenv(key, value)
+    code, report = run_diagnostic(tmp_path)
+    assert code == 1 and report["checks"]["environment"]["status"] == "error"
+    assert key in str(report) and "not-a-number" not in str(report)
+
+
+def test_rc_report_rejects_list_city(app, tmp_path):
+    (tmp_path / "search_profile.yaml").write_text(
+        "job: {city: [one, two]}", encoding="utf-8"
+    )
+    code, report = run_diagnostic(tmp_path)
+    assert code == 1 and report["checks"]["profile"]["status"] == "error"
+    app.PROFILE = {"job": {"city": ["one", "two"]}}
+    app._db.update("c", status="shortlisted")
+    with pytest.raises(app.ToolError, match="INVALID_ARGUMENT"):
+        call(app.boss_export_report)
