@@ -1,0 +1,6 @@
+检查点仅用于当前仓库对应的正式本地服务。只有用户要求记住或继续进度时使用。先核对项目与客户端。以下命令在仓库根目录运行，PY 代表 .venv/bin/python（Windows 为 .venv\Scripts\python.exe），CLIENT 仅取 claude-code 或 codex。无本地工具权限或无法辨明客户端时仅使用本次会话的游标并说明限制。禁止传入姓名、编号、备注、令牌或未经核对的命令文本。游标由 32 位小写十六进制标识和一个或三个十进制序号组成，各段以冒号分隔。分页游标含本轮边界，必须原样传回，不能截短或拼接。
+
+1. 先执行 PY checkpoint.py CLIENT，保存返回的原值 OLD。cursor 为 null 表示没有基准，不能还原历史。用户要求建立基准时调用 boss_pipeline_status()，处理完用 PY checkpoint.py CLIENT --save BASE 保存其 cursor。普通进度查询不要默认写入。已有 OLD 不用最新基准替换。
+2. 上次以来的变化用 boss_query_db(since=OLD, limit=10)，只传这两个参数。先排查协议错误和首项 error_code，再核对 _delta、count、has_more、next_cursor。只汇报新增或更新的最新状态，不能当成逐次操作日志。
+3. 每页处理完成才执行 PY checkpoint.py CLIENT --save NEXT --previous OLD，NEXT 取该页 next_cursor。写入成功才能把 NEXT 当成 OLD。has_more 为真时继续或说明仍有未读，禁止使用 offset。即使本页 count=0 也要检查 has_more。新增按整轮基准分类，翻页期间的新修改下一轮补查，同一人可能再次出现，不重复统计人数。处理不完整、错误或写入冲突时不推进，不强行覆盖，重新读取检查点。不同客户端独立消费，不复制彼此进度。
+4. CURSOR_EXPIRED 时停止，不猜测删除对象。用户同意重新同步后，先从 boss_pipeline_status 取新基准，再对当前列表用普通 offset 分页核对。全量核对成功后用新基准和原 OLD 更新检查点，再从新基准补查期间变化。中途停止时保留旧值。其他错误按 recovery.txt 处理。

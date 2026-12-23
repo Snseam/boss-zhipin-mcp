@@ -1,0 +1,7 @@
+先确定用户需要演示还是正式环境。未指定服务且两套都连接时，先问用户，不用真实库试探。仅排障时先看客户端的工具列表，已连接可用对应服务的 boss_pipeline_status 验证，不重复安装。工具可用不代表账号已登录。
+
+安装时在仓库根目录运行 python3 install.py --demo --client claude-code，Codex 换成 codex，Windows 用 py -3。仅在需要正式环境时去掉 --demo。脚本会准备 .venv、验证环境，stdout 给出配置片段，stderr 是进度。首次安装可能下载 Python 和依赖。让用户检查后合并指定条目，不能覆盖整个配置。Claude Code 用根目录 .mcp.json，Codex 用 ~/.codex/config.toml。重启客户端，在信任的项目中检查技能和工具是否分别出现。更多客户端见仓库 docs/mcp-clients.md。
+
+演示只使用 boss-recruiter-demo 下的 boss_pipeline_status 和 boss_query_db。进度应含 demo=true，共 3 人。查询演示变化时用 demo_baseline 作为 since，预期一次更新和一次新增。cursor 表示当前时点，从它查应为零。演示重启会重置，不得读写正式进度。服务身份或工具列表不符就停止。
+
+正式环境自检用 .venv/bin/python server.py --check，Windows 用 .venv\Scripts\python.exe。读 stderr 的 JSON，按 checks 中的 error 排查。warning 或 skipped 不代表整体不可用。无 CDP 可查本地。发现旧库请用户先备份再正式启动。stdio 等待输入正常，仅 HTTP 用 /mcp。不要把调试端点、凭据或个人资料发给外部服务。
