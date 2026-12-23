@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from candidate_db import CandidateDB, parse_cursor
+from candidate_db import CandidateDB, CursorExpired, parse_cursor
 
 
 def read_cursor(path):
@@ -25,15 +25,20 @@ def read_cursor(path):
 
 
 def validate_progress(cursor, previous):
-    epoch, version, _, boundary = parse_cursor(cursor)
     db = CandidateDB(str(ROOT / "candidates_db.json"))
-    current_epoch, current_version, _, _ = parse_cursor(db.cursor())
-    if epoch != current_epoch or (boundary or version) > current_version:
-        raise ValueError("游标不属于当前正式库或已过期，请核对项目并重新同步。")
-    if previous:
-        old_epoch, old_version, _, _ = parse_cursor(previous)
-        if old_epoch == epoch and cursor != previous and version <= old_version:
-            raise ValueError("不能回退检查点，请重新读取当前进度。")
+    position, _, boundary = db.validate_cursor(cursor)
+    if previous is None or cursor == previous:
+        return
+    try:
+        old_position, _, _ = db.validate_cursor(previous)
+    except CursorExpired:
+        if boundary is not None:
+            raise ValueError(
+                "旧检查点已失效，请先核对全量名单并保存新的基准游标。"
+            ) from None
+        return
+    if position <= old_position:
+        raise ValueError("不能回退检查点，请重新读取当前进度。")
 
 
 def save_cursor(path, cursor, previous):

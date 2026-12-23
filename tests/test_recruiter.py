@@ -1339,3 +1339,24 @@ def test_unreadable_profile_stops_scoring_and_redacts_logs(app, tmp_path, caplog
     with pytest.raises(app.ToolError, match="INVALID_ARGUMENT"):
         call(app.boss_filter_and_score)
     assert call(app.boss_pipeline_status)["cursor"] == before
+
+
+def test_rc_new_store_cannot_reuse_old_epoch(app, tmp_path):
+    old = app._db.cursor()
+    path = Path(app.CANDIDATE_DB_FILE)
+    path.rename(tmp_path / "original.json")
+    start = reopen(app).cursor()
+    assert not path.exists()
+    writer = reopen(app)
+    writer.bulk_add([{"expectId": str(i)} for i in range(8)])
+    app._db = reopen(app)
+    result = call(app.boss_query_db, since=old)
+    assert result[0]["error_code"] == "CURSOR_EXPIRED"
+    page = call(app.boss_query_db, since=start, limit=3)
+    assert page[0]["has_more"] and all(r["change"] == "added" for r in page[1:])
+    assert page[0]["next_cursor"].split(":")[0] != start.split(":")[0]
+    assert len(call(app.boss_query_db, since=page[0]["next_cursor"])) == 6
+    args = {"expect_ids": ["2"]}
+    token = call(app.boss_clear_dedup, **args)["confirmation_token"]
+    call(app.boss_clear_dedup, **args, confirmation_token=token)
+    assert call(app.boss_query_db, since=start)[0]["resync_required"]

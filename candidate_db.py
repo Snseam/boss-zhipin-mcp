@@ -119,6 +119,10 @@ def _sync_header(sync):
         raise TypeError("同步标识无效，请检查数据库备份。")
     if not re.fullmatch(r"[0-9a-f]{32}", sync["epoch"]):
         raise ValueError("同步标识格式无效，请检查数据库备份。")
+    if "initial_epoch" in sync and not re.fullmatch(
+        r"[0-9a-f]{32}", sync["initial_epoch"]
+    ):
+        raise ValueError("初始同步标识无效，请检查数据库备份。")
     version = sync.get("version")
     changes = sync.get("changes")
     if (
@@ -223,6 +227,9 @@ class CandidateDB:
 
     def _mark_changed(self, eid, *, added=False):
         sync = self._sync()
+        if self._revision is None and not sync["version"]:
+            sync["initial_epoch"] = sync["epoch"]
+            sync["epoch"] = secrets.token_hex(16)
         sync["version"] += 1
         version = sync["version"]
         created = version if added else sync["changes"].get(eid, [0])[0]
@@ -232,13 +239,21 @@ class CandidateDB:
         sync = self._sync()
         return f"{sync['epoch']}:{sync['version']}"
 
-    def changes_since(self, cursor, limit):
+    def validate_cursor(self, cursor):
         sync = self._sync()
         epoch, position, start, boundary = parse_cursor(cursor)
+        initial = position == 0 and epoch == sync.get("initial_epoch")
+        same_store = initial or epoch == sync["epoch"]
+        if not same_store or (boundary or position) > sync["version"]:
+            raise CursorExpired("同步基准已失效，请重新同步本地摘要。")
+        return position, start, boundary
+
+    def changes_since(self, cursor, limit):
+        position, start, boundary = self.validate_cursor(cursor)
+        sync = self._sync()
+        epoch = sync["epoch"]
         latest = sync["version"]
         end = latest if boundary is None else boundary
-        if epoch != sync["epoch"] or max(position, end) > latest:
-            raise CursorExpired("同步基准已失效，请重新同步本地摘要。")
         if position == latest:
             return [], self.cursor(), False
 

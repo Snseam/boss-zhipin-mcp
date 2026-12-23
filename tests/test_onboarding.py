@@ -233,3 +233,32 @@ def test_skill_paths_and_modules():
     for module in modules:
         assert (folder / module).samefile(alias / module)
         assert (folder / module).stat().st_size > 0
+
+
+def test_rc_checkpoint_can_resync_after_restore(project):
+    path = project / "candidates_db.json"
+    db = CandidateDB(str(path))
+    db.bulk_add([{"expectId": "a"}])
+    backup = path.read_bytes()
+    before = db.cursor()
+    db.bulk_add([{"expectId": "b"}])
+    later = db.cursor()
+    script(project, "checkpoint.py", "codex", "--save", later)
+    script(
+        project, "checkpoint.py", "codex", "--save", before, "--previous", later, code=1
+    )
+    path.write_bytes(backup)
+    script(
+        project,
+        "checkpoint.py",
+        "codex",
+        "--save",
+        before,
+        "--previous",
+        before,
+        code=1,
+    )
+    script(project, "checkpoint.py", "codex", "--save", before, "--previous", later)
+    assert (
+        json.loads(script(project, "checkpoint.py", "codex").stdout)["cursor"] == before
+    )
