@@ -1,6 +1,6 @@
 用户要求平台操作且具备许可时，先核对对象和范围。单关键词用 boss_search_candidates，多关键词仅取列表时用 boss_multi_search 并显式传 auto_view=false。搜索会写入本地记录。遇 unapplied_filters 要说明哪些条件没有生效。查看优先 boss_view_by_expect_id，会保存本地截图并可能更新记录。列表刷新后旧序号不可用，不能靠同名判断。目标缺失、不唯一或标识不符就停止。boss_filter_and_score 会改写分数和入围状态，须获准写入。区分原文、推测和待核实事项，关键词分数不能代替招聘判断。
 
-分享面板无法安全关闭时停止并交还用户。
+boss_export_report 为本地累计入围名单，含历史和人工入围，不按岗位分隔。需要本轮结果时只读当次 boss_filter_and_score 的返回值，不擅自重评。分享面板无法安全关闭时停止并交还用户。
 
 跟进默认仅起草一条，说明对象、依据和待确认内容，标注“尚未发送”。已有足够信息时无需调用工具。推荐由用户在平台手动发送。不要批量联系。只有平台授权明确，且用户确认当前对象与最终文本后才能尝试一次。boss_greet_by_index 必须同时传 index 和用户事先确认的 expect_id。不得在列表刷新后改用新位置上的编号；编号缺失、重复或不匹配时停止并重新确认。结果 unknown、中断或超时均须人工检查，不得改用 boss_send_greeting 补发。用户核实已沟通并明确要求记录后才用 boss_update_candidate 按 expect_id 更新 greeted。分别说明平台结果与本地记录。
 

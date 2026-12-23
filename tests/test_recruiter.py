@@ -347,8 +347,8 @@ def test_report_uses_configured_job_and_excludes_protected_records(app):
     app.PROFILE = {"job": {"city": "杭州", "title": "测试工程师"}}
     call(app.boss_filter_and_score)
     report = call(app.boss_export_report)
-    assert report.startswith("# 杭州 测试工程师候选人")
-    assert "精筛 Top 1" in report
+    assert "杭州 测试工程师" in report and "不限当前岗位" in report
+    assert "累计入围" in report and "Top 1" in report
 
 
 def test_view_with_screenshot_but_no_link(app, tmp_path, monkeypatch):
@@ -1449,6 +1449,16 @@ def test_rc_report_rejects_list_city(app, tmp_path):
     app._db.update("c", status="shortlisted")
     with pytest.raises(app.ToolError, match="INVALID_ARGUMENT"):
         call(app.boss_export_report)
+
+
+def test_rc_report_explains_cumulative_scope(app):
+    app._db.update("c", salary="20K", name="prior", status="shortlisted")
+    app._db.bulk_add([{"expectId": "d", "name": "current", "salary": "10K"}])
+    app.PROFILE = {"filter": {"max_salary_k": 15}}
+    assert call(app.boss_filter_and_score)[0]["shortlisted"] == 1
+    report = call(app.boss_export_report)
+    assert "累计入围" in report.splitlines()[0] and "本轮" in report
+    assert "prior" in report and "current" in report
 
 
 def rc_search_fixture(app, monkeypatch):

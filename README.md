@@ -149,7 +149,7 @@ Claude Code 用 `claude-code` 替换 `codex`。Windows 用 `.venv\Scripts\python
 | `boss_query_db`         | 查询候选人数据库（按状态/链接/关键词/日期筛选，无需浏览器）       |
 | `boss_update_candidate` | 更新候选人状态/评分/备注                                          |
 | `boss_filter_and_score` | **自动筛选+评分**（按 YAML 条件过滤，多维度评分，Top N 标记入库） |
-| `boss_export_report`    | **导出 Markdown 报告**（表格 + 跟进表 + 详情卡片）                |
+| `boss_export_report`    | 导出累计入围名单（含历史及人工入围），不是本轮评分结果            |
 | `boss_pipeline_status`  | 查看招聘流水线进度（统计 + 恢复建议）                             |
 | `boss_clear_dedup`      | 按 ID、状态或日期预览，再确认删除完整记录（不支持无条件清库）     |
 
@@ -164,6 +164,8 @@ Claude Code 用 `claude-code` 替换 `codex`。Windows 用 `.venv\Scripts\python
 ## 候选人数据库
 
 搜索结果保存在本机 `candidates_db.json`，文件未加密。若其他服务已改写文件，当前服务会拒绝覆盖，请重载后核对。数据库使用 `expectId` 区分候选人，不能用同名或旧列表序号代替编号。
+
+**报告范围**：`boss_export_report` 按已保存的分数汇总本地仍为 `shortlisted` 的记录，不区分岗位或入围批次。重评不会自动撤销人工或历史入围。本轮 Top N 以当次 `boss_filter_and_score` 的返回值为准，不要为查看报告擅自重评。
 
 **状态保护**：核对成功的查看只把 `new` 改为 `viewed`；规则评分只处理 `new`、`viewed` 和 `shortlisted`。已沟通及已拒绝的状态不会因查看或重评被覆盖。人工核实后可用 `boss_update_candidate` 更新状态。
 

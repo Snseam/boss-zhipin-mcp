@@ -808,17 +808,11 @@ async def boss_export_report(
     top_n: PositiveCount = 10,
     include_detail: bool = True,
 ) -> str:
-    """从数据库导出候选人报告（Markdown 格式）。
+    """导出本地累计入围名单（Markdown），不是本轮评分结果。
 
-    导出 shortlisted 状态的候选人，按评分排序，生成与 260325 文档一致的格式。
-    包含 Top N 表格、跟进状态表、候选人详情卡片。
-
-    Args:
-        top_n: 导出前 N 名候选人，默认 10
-        include_detail: 是否包含详情卡片，默认 True
-
-    Returns:
-        Markdown 格式的候选人报告文本
+    按评分汇总当前仍为 shortlisted 的记录，含人工和历史入围，不按岗位隔离。
+    用 top_n 限制人数，include_detail 控制是否附详情。仅需本轮名单时直接读取当次
+    boss_filter_and_score 的结果，不要为生成报告重新评分。
     """
     from datetime import datetime
 
@@ -828,7 +822,7 @@ async def boss_export_report(
     top = shortlisted[:top_n]
 
     if not top:
-        return "没有 shortlisted 状态的候选人。请先运行 boss_filter_and_score。"
+        return "累计入围名单为空：本地没有 shortlisted 状态的候选人。"
 
     today = datetime.now().strftime("%Y-%m-%d")
     _require_profile()
@@ -837,12 +831,14 @@ async def boss_export_report(
     lines = []
     title = job.get("title") or "未指定岗位"
     city = job.get("city") or ""
-    lines.append(f"# {city + ' ' if city else ''}{title}候选人\n")
-    lines.append(f"> 来源：BOSS 直聘搜索（{today}）")
-    lines.append(f"> 岗位：{title} | {job.get('salary', '')} | {city}")
-
-    db_stats = _db.stats()
-    lines.append(f"> 搜索总量：{db_stats['total']} 人 → 精筛 Top {len(top)}")
+    lines.append("# 候选人累计入围名单\n")
+    lines.append(
+        f"> 导出日期：{today}。含历史及人工入围，不限当前岗位，不代表本轮评分结果。"
+    )
+    lines.append(f"> 当前配置（仅供参考）：{city} {title} | {job.get('salary', '')}")
+    lines.append(
+        f"> 当前累计入围 {len(shortlisted)} 人，按已保存评分展示 Top {len(top)}。"
+    )
     lines.append("")
 
     # Top N table
