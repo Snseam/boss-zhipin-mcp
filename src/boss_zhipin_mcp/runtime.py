@@ -1,0 +1,98 @@
+import asyncio
+import importlib
+import logging
+from functools import wraps
+
+from fastmcp.exceptions import ToolError
+from playwright.async_api import Error as PlaywrightError
+
+from .browser import contact, page, resume, search, session
+from .config import load_profile
+from .diagnostics import valid_profile
+from .errors import problem
+from .services import evaluator
+from .storage import candidates
+
+
+class BrowserActions:
+    def __init__(self, browser):
+        self.search = search.CandidateSearch(browser)
+        self.resume = resume.ResumeReader(browser)
+        self.contact = contact.CandidateContact(browser)
+
+
+class Runtime:
+    def __init__(self, root):
+        self.root = root
+        self.page_lock = asyncio.Lock()
+        self.browser = None
+        self.actions = None
+        self.load()
+
+    def load(self):
+        self.profile = load_profile(self.root / "search_profile.yaml")
+        self.db = candidates.CandidateDB(
+            str(self.root / "candidates_db.json"),
+            legacy_dedup_path=str(self.root / "seen_candidates.json"),
+        )
+        self.evaluator = evaluator.CandidateEvaluator()
+        self.actions = None
+
+    def require_profile(self):
+        if not valid_profile(self.profile):
+            raise ToolError(
+                "岗位配置无效，请运行 server.py --check 并按示例修复后重启服务。"
+            )
+
+    def reload(self):
+        for module in (session, page, search, resume, contact, evaluator, candidates):
+            importlib.reload(module)
+        self.load()
+
+    async def get_browser(self):
+        if self.browser and self.browser.is_alive:
+            return self.browser
+        self.actions = None
+        if self.browser is not None:
+            if self.browser.recover_recruiter_page():
+                return self.browser
+            try:
+                await self.browser.close()
+            except (PlaywrightError, RuntimeError, OSError):
+                logging.getLogger(__name__).warning(
+                    "Could not close the previous browser; check the CDP connection."
+                )
+        self.browser = session.BossBrowser(self.root)
+        await self.browser.launch()
+        return self.browser
+
+    async def get_actions(self):
+        browser = await self.get_browser()
+        if self.actions is None:
+            self.actions = BrowserActions(browser)
+        return self.actions
+
+
+class ToolGroup:
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+
+def browser_action(fn):
+    @wraps(fn)
+    async def run(self, *args, **kwargs):
+        if self.runtime.page_lock.locked():
+            issue = problem(
+                "BROWSER_UNAVAILABLE",
+                "已有浏览器操作进行中，本次未执行。请等待后核对页面。",
+            )
+            if fn.__name__ in ("boss_search_candidates", "boss_multi_search"):
+                return [issue]
+            return issue
+        async with self.runtime.page_lock:
+            try:
+                return await fn(self, *args, **kwargs)
+            except PlaywrightError as exc:
+                raise RuntimeError("请核对浏览器状态。") from exc
+
+    return run

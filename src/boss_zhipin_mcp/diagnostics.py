@@ -10,11 +10,9 @@ import platform
 import shutil
 import sys
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parent
-SERVER_VERSION = "3.0.0-rc.1"
+from .paths import data_dir
 
 
 def _item(status, message, **details):
@@ -47,7 +45,7 @@ def _dependencies():
     if missing:
         return _item(
             "error",
-            "请在客户端使用的 Python 环境中按 requirements.txt 安装或修复依赖。",
+            "请用 install.py 安装正式环境，或安装包含 browser 扩展的包。",
             missing=missing,
         )
     return _item("ok", "核心依赖可以导入。")
@@ -117,8 +115,8 @@ def _valid_limits(data):
     return True
 
 
-def _profile():
-    path = ROOT / "search_profile.yaml"
+def _profile(root):
+    path = root / "search_profile.yaml"
     if not path.exists():
         return _item("warning", "未配置岗位，仍可查询本地库；按需复制示例配置。")
     if not _available("yaml", "safe_load"):
@@ -137,14 +135,14 @@ def _profile():
     return _item("ok", "岗位配置可读取。")
 
 
-def _database():
-    path = ROOT / "candidates_db.json"
+def _database(root):
+    path = root / "candidates_db.json"
     if not path.exists():
-        if (ROOT / "seen_candidates.json").exists():
+        if (root / "seen_candidates.json").exists():
             try:
-                from candidate_db import read_legacy
+                from .storage.candidates import read_legacy
 
-                read_legacy(ROOT / "seen_candidates.json")
+                read_legacy(root / "seen_candidates.json")
             except (ImportError, SyntaxError, OSError):
                 return _item("error", "旧去重库不可用，请核对原文件、编码和备份。")
             return _item(
@@ -152,13 +150,13 @@ def _database():
             )
         return _item("ok", "尚无候选人库，首次写入时创建。", count=0)
     try:
-        from candidate_db import validate_database
+        from .storage.candidates import validate_database
 
         data = json.loads(path.read_bytes())
         validate_database(data)
     except (ImportError, OSError, ValueError, TypeError, SyntaxError):
         return _item("error", "无法读取候选人库，请检查权限、JSON 格式和备份。")
-    if path.with_suffix(".json.tmp").exists() or not os.access(ROOT, os.W_OK):
+    if path.with_suffix(".json.tmp").exists() or not os.access(root, os.W_OK):
         return _item(
             "warning",
             "候选人库可能无法写入，请检查目录权限和其他写入进程。",
@@ -234,6 +232,16 @@ def _checks():
     python_ok = sys.version_info >= (3, 12)
     chrome = find_system_chrome()
     qr = _available("PIL.Image", "open") and _available("pyzbar.pyzbar", "decode")
+    try:
+        root = data_dir()
+        local = {"profile": _profile(root), "database": _database(root)}
+    except (OSError, ValueError):
+        local = {
+            "profile": _item("skipped", "请核对 BOSS_DATA_DIR。"),
+            "database": _item(
+                "error", "请核对 BOSS_DATA_DIR，使用可访问的本机绝对目录。"
+            ),
+        }
     return {
         "python": (
             _item("ok", "Python 版本符合要求。")
@@ -242,8 +250,7 @@ def _checks():
         ),
         "dependencies": _dependencies(),
         "environment": _environment(),
-        "profile": _profile(),
-        "database": _database(),
+        **local,
         "chrome": (
             _item("ok", "已找到系统浏览器。")
             if chrome

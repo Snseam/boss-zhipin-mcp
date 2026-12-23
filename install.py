@@ -30,6 +30,7 @@ def python_path(folder):
 def run(command, *, capture=False):
     return subprocess.run(
         command,
+        env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(ROOT / ".venv")},
         cwd=ROOT,
         check=True,
         stdout=subprocess.PIPE if capture else sys.stderr,
@@ -59,7 +60,7 @@ def find_python():
     raise RuntimeError("未找到 Python 3.12+。请安装 uv 或用 Python 3.12+ 运行本脚本。")
 
 
-def prepare():
+def prepare(*, demo=False):
     folder = ROOT / ".venv"
     python = python_path(folder)
     uv = shutil.which("uv")
@@ -84,12 +85,32 @@ def prepare():
             ".venv 需要独立的 Python 3.12+ 环境，请备份并移走旧环境再试。"
         )
     log(f"Python {major}.{minor} · 正在检查项目依赖")
-    cmd = (
-        [uv, "pip", "install", "--python", str(python)]
-        if uv
-        else [str(python), "-I", "-m", "pip", "install"]
-    )
-    run([*cmd, "--quiet", "-r", str(ROOT / "requirements.txt")])
+    if uv:
+        cmd = [
+            uv,
+            "sync",
+            "--locked",
+            "--no-dev",
+            "--inexact",
+            "--python",
+            str(python),
+            "--quiet",
+        ]
+        if not demo:
+            cmd.extend(["--extra", "browser", "--extra", "qr"])
+        run(cmd)
+    else:
+        run(
+            [
+                str(python),
+                "-I",
+                "-m",
+                "pip",
+                "install",
+                "--quiet",
+                "." if demo else ".[browser,qr]",
+            ]
+        )
     return python
 
 
@@ -98,6 +119,8 @@ def configuration(client, python, demo):
     args = [str(ROOT / "demo.py"), "--stdio"] if demo else [str(ROOT / "server.py")]
     command = str(python)
     env = {"NO_PROXY": "localhost,127.0.0.1"}
+    if not demo and "BOSS_DATA_DIR" in os.environ:
+        env["BOSS_DATA_DIR"] = os.environ["BOSS_DATA_DIR"]
     if client == "codex":
         return "\n".join(
             [
@@ -106,7 +129,10 @@ def configuration(client, python, demo):
                 f"args = {json.dumps(args, ensure_ascii=False)}",
                 "tool_timeout_sec = 300",
                 f"[mcp_servers.{name}.env]",
-                f'NO_PROXY = "{env["NO_PROXY"]}"',
+                *(
+                    f"{key} = {json.dumps(value,ensure_ascii=False)}"
+                    for key, value in env.items()
+                ),
             ]
         )
     entry = {"command": command, "args": args, "env": env}
@@ -150,7 +176,7 @@ def main():
     parser.add_argument("--client", choices=CLIENTS, help="仅输出指定客户端的配置片段")
     args = parser.parse_args()
     try:
-        python = prepare()
+        python = prepare(demo=args.demo)
         check_install(python, args.demo)
     except subprocess.CalledProcessError:
         log("环境准备或演示失败，请检查上方错误、网络和 Python 3.12+ 环境后重试。")
