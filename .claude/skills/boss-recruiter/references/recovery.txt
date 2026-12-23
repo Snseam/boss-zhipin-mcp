@@ -1,0 +1,6 @@
+先看 MCP 协议错误，再看字典或列表首项的 error_code、_partial、status 和 message。部分结果仅汇报已完成部分，指出中断点，不自动补做。失败不推进检查点。
+
+- requires_user_action=true 时说明当前状态、已完成内容和需要用户核对的事项。登录、安全验证、限流、浏览器不可用时停止，不换工具绕过限制。
+- retryable=false 时不自动重试。仅只读 READ_BUSY 且 retryable=true 时允许稍后再试一次。INVALID_ARGUMENT 核对工具参数，NOT_FOUND 核对编号，不扩大查询。
+- unknown、CONTACT_UNCONFIRMED、断连或超时不能证明成功或失败。若可能已联系，先让用户核查实际会话，禁止重发或自动记为已沟通。TARGET_MISMATCH 时重新核对身份，不能复用旧索引。
+- DATA_CONFLICT 重新读取，PREVIEW_INVALID 必须重新预览和确认。STORAGE_ERROR 先运行正式自检，不清除未知临时文件。CURSOR_EXPIRED 按 sync.txt 获取授权并重建基准，不报告成“没有变化”。

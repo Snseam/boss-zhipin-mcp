@@ -1,7 +1,5 @@
 """Candidate evaluation — keyword-based scoring."""
 
-from config import DEFAULT_JD
-
 
 class CandidateEvaluator:
     """Evaluates candidates against job requirements using keyword matching.
@@ -21,7 +19,16 @@ class CandidateEvaluator:
         strengths = []
         weaknesses = []
 
-        positive_keywords = ["产品经理", "ai", "大模型", "saas", "b端", "需求分析", "prd", "数据分析"]
+        positive_keywords = [
+            "产品经理",
+            "ai",
+            "大模型",
+            "saas",
+            "b端",
+            "需求分析",
+            "prd",
+            "数据分析",
+        ]
         negative_keywords = ["应届", "实习", "兼职"]
 
         for kw in positive_keywords:
@@ -50,24 +57,33 @@ class CandidateEvaluator:
         parts = []
         if resume.get("name"):
             parts.append(f"姓名：{resume['name']}")
-        if resume.get("education"):
-            edu = resume["education"]
-            if isinstance(edu, list):
-                parts.append(f"教育：{'; '.join(edu)}")
-            else:
-                parts.append(f"教育：{edu}")
-        if resume.get("skills"):
-            parts.append(f"技能：{', '.join(resume['skills'])}")
-        if resume.get("work_history"):
-            parts.append("工作经历：")
-            for w in resume["work_history"]:
-                parts.append(f"  - {w}")
-        if resume.get("project_experience"):
-            parts.append("项目经验：")
-            for p in resume["project_experience"]:
-                parts.append(f"  - {p}")
+        for key, label, separator in (
+            ("education", "教育", "; "),
+            ("skills", "技能", ", "),
+        ):
+            value = resume.get(key)
+            if value:
+                text = (
+                    separator.join(map(str, value))
+                    if isinstance(value, list)
+                    else str(value)
+                )
+                parts.append(f"{label}：{text}")
+        parts.extend(self._experience(resume))
         if resume.get("self_description"):
             parts.append(f"自我描述：{resume['self_description']}")
         if resume.get("full_text") and not resume.get("work_history"):
             parts.append(f"简历全文：{resume['full_text'][:2000]}")
         return "\n".join(parts)
+
+    @staticmethod
+    def _experience(resume):
+        for key, label in (
+            ("work_history", "工作经历"),
+            ("project_experience", "项目经验"),
+        ):
+            value = resume.get(key)
+            if value:
+                yield f"{label}："
+                for item in value if isinstance(value, list) else [value]:
+                    yield f"  - {item}"

@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }} / ${{ matrix.fastmcp }}
+    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.12"
+            fastmcp: fastmcp==4.2.11
+          - os: ubuntu-latest
+            python: "3.13"
+            fastmcp: fastmcp
+          - os: macos-latest
+            python: "3.12"
+            fastmcp: fastmcp
+          - os: windows-latest
+            python: "3.12"
+            fastmcp: fastmcp
+    env:
+      PYTHONUTF8: "1"
+      BOSS_CDP_URL: https://example.invalid
+    steps:
+      - name: Enable project skill links on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.symlinks true
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install uv
+        run: python -m pip install uv
+      - name: Check tracked files and source quality
+        if: matrix.fastmcp == 'fastmcp==4.2.11'
+        run: |
+          git diff-tree --check --root -r HEAD
+          if git ls-files -ci --exclude-standard | grep -q .; then
+            echo 'Tracked files match ignore rules. Check git ls-files -ci --exclude-standard before release.'
+            exit 1
+          fi
+          uvx black --check .
+          uvx ruff check --isolated --select E7,E9,F,I,BLE001,S110,S112,SIM,ASYNC,TRY004,C90,PLR0917 --config 'lint.mccabe.max-complexity = 8' --config 'lint.pylint.max-positional-args = 5' .
+      - name: Test local tools, isolated demo and client configuration
+        run: >-
+          uv run --no-project --python ${{ matrix.python }}
+          --with-requirements requirements.txt --with '${{ matrix.fastmcp }}' --with pytest
+          python -B -m pytest -q -p no:cacheprovider -W error
+      - name: Smoke test fresh setup and Demo
+        if: matrix.fastmcp == 'fastmcp'
+        run: |
+          python install.py --demo --client claude-code
+          python install.py --client codex

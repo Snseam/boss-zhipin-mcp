@@ -2,14 +2,27 @@
 search_profile.yaml
 
 # Runtime data
+.boss-checkpoints/
 seen_candidates.json
+seen_candidates.json.bak
+candidates_db.json
+candidates_db.json.tmp
+screenshot_verification.png
 cookies/
 chrome-profile/
+
+# Local clients and credentials
+.mcp.json
+.env
+.env.*
+.claude/settings.local.json
+.codex/config.toml
 
 # Python
 __pycache__/
 *.pyc
 .venv/
+/dist/
 
 # macOS
 .DS_Store
