@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="520" viewBox="0 0 1600 520" role="img" aria-labelledby="title desc">
+<title id="title">BOSS 直聘 MCP + Skill · 非官方招聘者工具</title>
+<desc id="desc">本地演示：上次之后，演示甲进入入围名单，演示丙是新增候选人。</desc>
+<defs>
+  <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2" fill="#C2DFDA"/></pattern>
+  <linearGradient id="wash"><stop stop-color="#F2F9F8"/><stop offset="1" stop-color="#D8F4EB"/></linearGradient>
+</defs>
+<rect y="-150" width="1600" height="820" fill="#F2F9F8"/>
+<rect width="1600" height="520" fill="url(#wash)"/>
+<path d="M880 0H1600V520H730Z" fill="url(#dots)"/>
+<g fill="#102D38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+  <g transform="translate(74 72) scale(.82)"><rect width="80" height="80" rx="23" fill="#0D887E"/><path d="M17 27 Q17 19 26 19 H54 Q63 19 63 27 V49 Q63 57 54 57 H37 L23 66 V57 Q17 55 17 49 Z" fill="#ECFFFA"/><path d="M30 37 L38 45 L52 30" stroke="#0D887E" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+  <text x="162" y="119" font-size="38" font-weight="700">BOSS 直聘 MCP + Skill</text>
+  <text x="72" y="248" font-size="63" font-weight="700">上次之后，</text>
+  <text x="72" y="328" font-size="63" font-weight="700" fill="#08786E">谁有了新进展？</text>
+  <text x="76" y="414" font-size="30" fill="#45636F">在 Claude Code 和 Codex 里查招聘进度</text>
+  <g transform="translate(835 61)">
+    <rect x="9" y="13" width="678" height="396" rx="28" fill="#062239" opacity=".07"/>
+    <rect width="678" height="396" rx="28" fill="#FFFFFF" stroke="#C2DFDA" stroke-width="2"/>
+    <circle cx="46" cy="48" r="7" fill="#08786E"/>
+    <text x="69" y="58" font-size="26" font-weight="600">本地演示</text>
+    <text x="637" y="57" text-anchor="end" fill="#45636F" font-size="24">虚构数据 · 只读</text>
+    <path d="M0 91H678" stroke="#C2DFDA" stroke-width="2"/>
+    <rect x="232" y="124" width="408" height="65" rx="23" fill="#E7F1F8"/>
+    <text x="436" y="166" text-anchor="middle" font-size="28">只看上次以来的变化。</text>
+    <text x="41" y="253" font-size="28" fill="#6F55B8" font-weight="700">更新</text>
+    <text x="137" y="253" font-size="29">演示甲</text><text x="266" y="253" font-size="29" fill="#45636F">进入入围名单</text>
+    <path d="M41 286H635" stroke="#C2DFDA" stroke-width="2"/>
+    <text x="41" y="345" font-size="28" fill="#08786E" font-weight="700">新增</text>
+    <text x="137" y="345" font-size="29">演示丙</text><text x="266" y="345" font-size="29" fill="#45636F">等待查看</text>
+  </g>
+</g></svg>

@@ -12,8 +12,9 @@ from urllib.parse import urlsplit
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from playwright.async_api import Error as PlaywrightError
 
-from config import BOSS_BASE_URL, COOKIES_DIR, COOKIES_FILE, MAX_DELAY, MIN_DELAY
-from diagnostics import find_system_chrome, local_cdp, probe_cdp
+from ..config import BOSS_BASE_URL, MAX_DELAY, MIN_DELAY
+from ..diagnostics import find_system_chrome, local_cdp, probe_cdp
+from ..paths import data_dir
 
 log = logging.getLogger("boss-browser")
 
@@ -52,13 +53,13 @@ def _boss_cookies(cookies):
     ]
 
 
-def _write_cookies(cookies):
-    os.makedirs(COOKIES_DIR, mode=0o700, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=COOKIES_DIR) as folder:
+def _write_cookies(path, cookies):
+    os.makedirs(path.parent, mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
         temp = Path(folder) / "cookies.json"
         temp.write_text(json.dumps(cookies, ensure_ascii=False), encoding="utf-8")
         temp.chmod(0o600)
-        os.replace(temp, COOKIES_FILE)
+        os.replace(temp, path)
 
 
 def _save_verification(image):
@@ -72,7 +73,9 @@ def _save_verification(image):
 class BossBrowser:
     """Use a local Chrome endpoint or a dedicated persistent browser context."""
 
-    def __init__(self):
+    def __init__(self, root=None):
+        self.root = root or data_dir()
+        self.cookie_file = self.root / "cookies" / "boss_cookies.json"
         self._playwright = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -119,7 +122,7 @@ class BossBrowser:
         chrome_path = find_system_chrome()
         if not chrome_path:
             return None
-        profile_dir = os.path.join(os.path.dirname(__file__), "chrome-profile")
+        profile_dir = str(self.root / "chrome-profile")
         try:
             process = await asyncio.create_subprocess_exec(
                 chrome_path,
@@ -208,7 +211,7 @@ class BossBrowser:
         return fallback
 
     async def _launch_new_browser(self):
-        profile_dir = os.path.join(os.path.dirname(__file__), "chrome-profile")
+        profile_dir = str(self.root / "chrome-profile")
         os.makedirs(profile_dir, mode=0o700, exist_ok=True)
         launch_kwargs = {
             "headless": False,
@@ -285,15 +288,13 @@ class BossBrowser:
 
     async def _load_cookies(self):
         """Load cookies from file when the context has no existing BOSS cookies."""
-        if not self._context or not await asyncio.to_thread(Path(COOKIES_FILE).is_file):
+        if not self._context or not await asyncio.to_thread(self.cookie_file.is_file):
             return
         try:
             existing = await self._context.cookies(BOSS_BASE_URL)
             if _boss_cookies(existing):
                 return
-            raw = await asyncio.to_thread(
-                Path(COOKIES_FILE).read_text, encoding="utf-8"
-            )
+            raw = await asyncio.to_thread(self.cookie_file.read_text, encoding="utf-8")
             cookies = _boss_cookies(json.loads(raw))
             if cookies:
                 await self._context.add_cookies(cookies)
@@ -310,7 +311,7 @@ class BossBrowser:
             scoped = _boss_cookies(cookies)
             if not scoped:
                 return False
-            await asyncio.to_thread(_write_cookies, scoped)
+            await asyncio.to_thread(_write_cookies, self.cookie_file, scoped)
             return True
         except (OSError, ValueError, PlaywrightError):
             log.warning(

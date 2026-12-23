@@ -1,0 +1,48 @@
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "boss-zhipin-mcp"
+version = "3.1.0.dev0"
+description = "Local recruiter MCP tools and a read-only demo for BOSS Zhipin"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["fastmcp>=4.2.11,<5", "pydantic>=2.12,<3", "pyyaml>=6"]
+
+[project.optional-dependencies]
+browser = ["playwright>=1.40"]
+qr = ["pillow>=10", "pyzbar>=0.1.9"]
+ocr = ["anthropic>=0.30"]
+
+[project.scripts]
+boss-zhipin-mcp = "boss_zhipin_mcp.cli:main"
+boss-recruiter-demo = "boss_zhipin_mcp.demo:main"
+boss-recruiter-checkpoint = "boss_zhipin_mcp.storage.checkpoint:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "black>=25", "ruff>=0.11"]
+
+[tool.uv.build-backend]
+source-include = ["install.py", "demo.py", "checkpoint.py", "server.py", "requirements.txt", "uv.lock", "examples/search_profile.example.yaml"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.black]
+target-version = ["py312"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E7", "E9", "F", "I", "BLE001", "S110", "S112", "SIM", "ASYNC", "TRY004", "C90", "PLR0917"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-positional-args = 5

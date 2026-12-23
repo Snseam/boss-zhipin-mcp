@@ -4,11 +4,12 @@ import hashlib
 import json
 import logging
 import os
-import re
 import secrets
 from datetime import date, datetime
 from itertools import islice
 from time import monotonic
+
+from .sync import CursorExpired, parse_cursor, validate_sync
 
 log = logging.getLogger("boss-candidate-db")
 
@@ -65,26 +66,8 @@ class DatabaseChanged(ValueError):
     pass
 
 
-class CursorExpired(ValueError):
-    pass
-
-
 class InvalidPreview(ValueError):
     pass
-
-
-def parse_cursor(value):
-    number = r"(?:0|[1-9][0-9]{0,19})"
-    if not re.fullmatch(rf"[0-9a-f]{{32}}:{number}(?::{number}:{number})?", value):
-        raise CursorExpired("游标格式无效，请重新同步本地摘要。")
-    epoch, position, *bounds = value.split(":")
-    position = int(position)
-    if not bounds:
-        return epoch, position, position, None
-    start, end = map(int, bounds)
-    if not start < position < end:
-        raise CursorExpired("分页边界无效，请重新同步本地摘要。")
-    return epoch, position, start, end
 
 
 def read_legacy(path):
@@ -111,53 +94,7 @@ def validate_database(data):
     ):
         raise ValueError("候选人编号与记录不匹配，请检查数据库备份。")
     if "sync" in data:
-        _validate_sync(data["sync"], rows)
-
-
-def _sync_header(sync):
-    if not isinstance(sync, dict) or not isinstance(sync.get("epoch"), str):
-        raise TypeError("同步标识无效，请检查数据库备份。")
-    if not re.fullmatch(r"[0-9a-f]{32}", sync["epoch"]):
-        raise ValueError("同步标识格式无效，请检查数据库备份。")
-    if "initial_epoch" in sync and not re.fullmatch(
-        r"[0-9a-f]{32}", sync["initial_epoch"]
-    ):
-        raise ValueError("初始同步标识无效，请检查数据库备份。")
-    version = sync.get("version")
-    changes = sync.get("changes")
-    if (
-        type(version) is not int
-        or not 0 <= version < 10**20
-        or not isinstance(changes, dict)
-    ):
-        raise ValueError("同步版本无效，请检查数据库备份。")
-    return version, changes
-
-
-def _validate_sync(sync, rows):
-    version, changes = _sync_header(sync)
-    seen = set()
-    for eid, pair in changes.items():
-        if eid not in rows or not _valid_versions(pair, version) or pair[1] in seen:
-            raise ValueError("同步索引与候选人库不一致，请检查数据库备份。")
-        created, updated = pair
-        if created and created != updated:
-            if created in seen:
-                raise ValueError("同步索引包含重复版本，请检查数据库备份。")
-            seen.add(created)
-        seen.add(updated)
-    if version and version not in seen:
-        raise ValueError("同步索引缺少最新变更，请检查数据库备份。")
-
-
-def _valid_versions(pair, version):
-    return (
-        isinstance(pair, list)
-        and len(pair) == 2
-        and all(type(value) is int for value in pair)
-        and 0 <= pair[0] <= pair[1] <= version
-        and pair[1] > 0
-    )
+        validate_sync(data["sync"], rows)
 
 
 class CandidateDB:
@@ -298,6 +235,9 @@ class CandidateDB:
         self._revision = hashlib.sha256(data).digest()
 
     def _write(self, data):
+        os.makedirs(
+            os.path.dirname(os.path.abspath(self._path)), mode=0o700, exist_ok=True
+        )
         tmp = self._path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
@@ -359,15 +299,31 @@ class CandidateDB:
         self, candidates: list[dict], source_keyword: str = ""
     ) -> tuple[int, int]:
         """Add multiple candidates. Returns (new_count, dup_count)."""
-        new_count = 0
-        for c in candidates:
-            if self.add(c, source_keyword):
-                new_count += 1
-        if new_count > 0:
+        new = self.add_candidates(candidates, source_keyword)
+        return len(new), len(candidates) - len(new)
+
+    def add_candidates(self, candidates, source_keyword):
+        new = [
+            row
+            for row in candidates
+            if row.get("expectId") and self.add(row, source_keyword)
+        ]
+        if new:
             self._save()
         else:
             self._check_revision()
-        return new_count, len(candidates) - new_count
+        return new
+
+    def record_view(self, expect_id, share_url):
+        record = self.get(expect_id)
+        if not record:
+            self._check_revision()
+            return
+        self.update(
+            expect_id,
+            status="viewed" if record.get("status") == "new" else None,
+            share_url=share_url or None,
+        )
 
     def update(self, expect_id: str, **fields) -> bool:
         """Update specific fields on a candidate. Returns True if found."""

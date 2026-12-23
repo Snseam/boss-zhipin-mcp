@@ -2,9 +2,8 @@ import json
 from functools import wraps
 
 from fastmcp.exceptions import ToolError
-from playwright.async_api import Error as PlaywrightError
 
-import candidate_db
+from .storage import candidates as candidate_db
 
 BLOCKED = {"LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "RATE_LIMITED", "LOGIN_BLOCKED"}
 CONTACT = {"boss_greet_by_index", "boss_send_greeting"}
@@ -83,7 +82,7 @@ def _failure(name, exc):
         "boss_pipeline_status",
     ):
         return problem("READ_BUSY", "本地读取暂不可用，请稍后重试一次。")
-    if isinstance(exc, (PlaywrightError, TimeoutError, RuntimeError)):
+    if isinstance(exc, (TimeoutError, RuntimeError)):
         return problem(
             "BROWSER_UNAVAILABLE", "浏览器操作未完成，请检查连接及页面状态。"
         )
@@ -100,7 +99,6 @@ def guarded(fn):
             candidate_db.DatabaseChanged,
             OSError,
             json.JSONDecodeError,
-            PlaywrightError,
             RuntimeError,
         ) as exc:
             issue = _failure(fn.__name__, exc)

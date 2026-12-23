@@ -10,6 +10,8 @@
 
 **Skill 与 MCP 分开验证**：重启客户端，在信任的本项目中检查 Claude Code 的 `/boss-recruiter` 或 Codex 的 `$boss-recruiter`，再确认 MCP 工具列表。Skill 入口按需加载同目录的 `references/`。若 Codex 找不到技能，检查 `.agents/skills/boss-recruiter` 是否为可用目录链接。Windows 等环境若检出成文本文件，可在支持符号链接的环境重新检出，或先备份占位文件，再将 `.claude/skills/boss-recruiter` 整个目录复制到该位置；手动副本需自行同步更新。安装器不会修改全局技能目录。
 
+单独安装 wheel 时可把 `command` 设为虚拟环境里 `boss-zhipin-mcp` 的绝对路径，`args` 为空；演示改用 `boss-recruiter-demo` 并传 `--stdio`。源码脚本仍可直接使用。自定义正式数据目录时，在客户端环境与检查点命令中统一配置绝对路径 `BOSS_DATA_DIR`。不要公开含本机路径的配置片段。详见[正式数据位置](configuration.md#正式数据位置)。
+
 ## 通用前置条件与注意事项
 
 以下 6 点针对正式服务。演示和本地只读查询无需启动浏览器：

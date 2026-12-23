@@ -1,12 +1,12 @@
 """OCR via Claude Vision API — extract text from resume screenshots."""
 
 import base64
+import os
 
 from anthropic import Anthropic
 
-from config import ANTHROPIC_API_KEY
-
-_client = Anthropic(api_key=ANTHROPIC_API_KEY) if ANTHROPIC_API_KEY else None
+_key = os.getenv("ANTHROPIC_API_KEY")
+_client = Anthropic(api_key=_key) if _key else None
 
 
 def ocr_image(image_bytes: bytes) -> str:

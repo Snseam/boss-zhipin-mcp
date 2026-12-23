@@ -3,8 +3,8 @@ from typing import Annotated, Literal
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
-import candidate_db as candidate_db_mod
-from tool_errors import guarded, problem
+from ..errors import guarded, problem
+from ..storage import sync
 
 Detail = Literal["compact", "full"]
 PositiveCount = Annotated[int, Field(gt=0, strict=True)]
@@ -20,14 +20,14 @@ COMPACT_FIELDS = (
 LOCAL_READ = {"readOnlyHint": True, "openWorldHint": False}
 
 
-def _compact(row):
+def compact(row):
     return {key: row[key] for key in COMPACT_FIELDS if key in row}
 
 
 def _delta(db, since, limit):
     try:
         changes, cursor, more = db.changes_since(since, limit)
-    except candidate_db_mod.CursorExpired as exc:
+    except sync.CursorExpired as exc:
         return [problem("CURSOR_EXPIRED", str(exc), resync_required=True)]
     summary = {
         "_delta": True,
@@ -35,7 +35,7 @@ def _delta(db, since, limit):
         "has_more": more,
         "count": len(changes),
     }
-    return [summary] + [{**_compact(row), "change": kind} for kind, row in changes]
+    return [summary] + [{**compact(row), "change": kind} for kind, row in changes]
 
 
 def _status(db, demo_baseline):
@@ -116,12 +116,12 @@ def register_local_reads(mcp, get_db, *, demo_baseline=None):
             raise ToolError(str(exc)) from exc
         if detail == "full":
             return rows
-        return [_compact(row) for row in rows]
+        return [compact(row) for row in rows]
 
     @mcp.tool(annotations=LOCAL_READ)
     @guarded
     async def boss_pipeline_status() -> dict:
-        """只读本地进度、今日新增和状态分布。保存 cursor，下次用 boss_query_db(since=cursor) 查变化。"""
+        """只读本地进度、今日新增和状态分布。仅需统计时不必再查名单；增量沿用旧游标，不能用最新 cursor 覆盖未读进度。"""
         return _status(get_db(), demo_baseline)
 
     return boss_query_db, boss_pipeline_status
