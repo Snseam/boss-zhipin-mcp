@@ -261,11 +261,27 @@ class BossBrowser:
     @property
     def is_alive(self) -> bool:
         try:
-            return bool(_page_url(self._page)) and (
+            url = _page_url(self._page)
+            return (url == "about:blank" or is_boss_url(url)) and (
                 self._browser is None or self._browser.is_connected()
             )
         except PlaywrightError:
             return False
+
+    def recover_recruiter_page(self):
+        if not self._context or (self._browser and not self._browser.is_connected()):
+            return False
+        matches = [
+            page
+            for page in self._context.pages
+            if self._is_recruiter_url(_page_url(page))
+        ]
+        if len(matches) == 1:
+            self._page = matches[0]
+            return True
+        if matches or _page_url(self._page):
+            raise RuntimeError("无法唯一确定招聘者标签页，请手动检查浏览器。")
+        return False
 
     async def _load_cookies(self):
         """Load cookies from file when the context has no existing BOSS cookies."""

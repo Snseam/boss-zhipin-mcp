@@ -11,6 +11,7 @@ import time
 from datetime import date
 
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 import config as config_mod
 from browser import BossBrowser, is_boss_url
@@ -33,6 +34,11 @@ SEARCH_THROTTLE_FILE = os.path.join(SCREENSHOT_DIR, "search_throttle.json")
 SEARCH_MENU_SELECTOR = 'dl.menu-geeksearch, a[ka="menu-geek-search"]'
 SEARCH_IFRAME_SELECTOR = "#searchContent iframe"
 SEARCH_FRAME_URL_KEYWORDS = ("/web/frame/search", "/web/frame/recommend")
+SHARE_MARKERS = "img.share-image:visible, .c-pay-4-another:visible"
+
+
+class SharePanelBlocked(Exception):
+    pass
 
 
 class RiskControlError(Exception):
@@ -466,18 +472,43 @@ class BossScraper:
             await field.press("Enter")
             await asyncio.sleep(3)
             await self._check_page(page)
-            await frame.wait_for_selector("li.geek-info-card", timeout=10000)
-            await self.browser.random_delay()
-            if count > 30:
-                await self._scroll_cards(page, frame, count)
-            await self._check_page(page)
-            if not self._is_frame_alive(frame):
-                return [{"error": "搜索页面已变化，请重新核对。"}]
-            candidates = await frame.evaluate(EXTRACT_CARDS_JS)
+            if not await self._cards_available(page, frame, field, keyword):
+                return []
+            candidates = await self._result_cards(page, frame, count)
         finally:
             page.remove_listener("response", capture)
         self._merge_details(candidates, api_candidates)
         return candidates
+
+    async def _result_cards(self, page, frame, count):
+        await self.browser.random_delay()
+        if count > 30:
+            await self._scroll_cards(page, frame, count)
+        await self._check_page(page)
+        if not self._is_frame_alive(frame):
+            raise RuntimeError("搜索页面已变化，请重新核对。")
+        rows = await frame.evaluate(EXTRACT_CARDS_JS)
+        if not rows:
+            raise RuntimeError("候选人列表已变化，请重新核对。")
+        return rows
+
+    async def _cards_available(self, page, frame, field, keyword):
+        try:
+            await frame.wait_for_selector("li.geek-info-card", timeout=10000)
+        except PlaywrightTimeoutError:
+            await self._check_page(page)
+            if not self._is_frame_alive(frame) or await field.input_value() != keyword:
+                raise
+            empty = await frame.evaluate("""() => {
+                if (document.querySelector('li.geek-info-card,[aria-busy="true"]')) return false;
+                const states = document.querySelectorAll('.empty, .empty-wrap, .no-data, .no-result, [role="status"]');
+                return Array.from(states).some(el => el.offsetWidth && el.offsetHeight &&
+                    /^(暂无相关人才|暂无匹配的候选人|没有找到匹配的候选人|未找到相关人才|暂无搜索结果)[。！!]?$/.test(el.innerText.trim()));
+            }""")
+            if empty is not True:
+                raise
+            return False
+        return True
 
     async def _scroll_cards(self, page, frame, count):
         check_count = 'document.querySelectorAll("li.geek-info-card").length'
@@ -615,6 +646,11 @@ class BossScraper:
             share_url, share_card_path = await self._extract_share_link(
                 p, resume_iframe_el, index
             )
+        except SharePanelBlocked:
+            return {
+                "error": "share_panel_open",
+                "message": "无法确认分享面板已关闭，已停止。请人工核对并关闭面板。",
+            }
         except (PlaywrightError, OSError, ValueError, RuntimeError):
             log.warning("Share link unavailable; check the original profile manually.")
 
@@ -713,15 +749,44 @@ class BossScraper:
         if not resume_frame:
             return "", ""
 
-        if await p.query_selector("img.share-image, .c-pay-4-another:visible"):
-            return "", ""
+        if await p.query_selector(SHARE_MARKERS):
+            raise SharePanelBlocked
         position = await self._find_share_icon_position(resume_frame)
         if not position:
             return "", ""
         canvas = await resume_frame.query_selector("canvas")
         if not canvas:
             return "", ""
-        await canvas.click(position={"x": position[0], "y": position[1]}, timeout=2000)
+        try:
+            await canvas.click(
+                position={"x": position[0], "y": position[1]}, timeout=2000
+            )
+            return await self._read_share_card(p, index)
+        finally:
+            await self._finish_share(p)
+
+    async def _finish_share(self, page):
+        try:
+            panels = await page.query_selector_all(
+                ".boss-popup__wrapper:visible:has(img.share-image:visible), "
+                ".boss-popup__wrapper:visible:has(.c-pay-4-another:visible)"
+            )
+            if len(panels) > 1:
+                raise SharePanelBlocked
+            if panels:
+                buttons = await panels[0].query_selector_all(
+                    "button[aria-label='关闭']:visible, .close:visible, .dialog-close:visible"
+                )
+                if len(buttons) != 1:
+                    raise SharePanelBlocked
+                await buttons[0].click(timeout=2000)
+                await panels[0].wait_for_element_state("hidden", timeout=2000)
+            if await page.query_selector(SHARE_MARKERS):
+                raise SharePanelBlocked
+        except (PlaywrightError, RuntimeError, OSError) as exc:
+            raise SharePanelBlocked from exc
+
+    async def _read_share_card(self, p, index):
         await asyncio.sleep(0.5)
         options = await p.query_selector_all(
             ".c-pay-4-another .item:visible:has-text('转发至其他')"
@@ -761,26 +826,34 @@ class BossScraper:
             )
             return "", path
 
-    async def greet_by_index(self, index: int, message: str = "") -> dict:
+    async def greet_by_index(
+        self, index: int, message: str = "", *, expect_id: str
+    ) -> dict:
         """Attempt contact only if the card and dialog identify the same person."""
         p = self.browser.page
         visible = await self.get_visible_expect_ids()
         if (
             not 0 <= index < len(visible)
-            or not visible[index]
-            or visible.count(visible[index]) != 1
+            or not expect_id
+            or visible[index] != expect_id
+            or visible.count(expect_id) != 1
         ):
-            return {"status": "error", "message": "无法核对候选人，请检查当前列表。"}
+            return {
+                "status": "error",
+                "error": "target_mismatch",
+                "message": "当前列表与用户确认的编号不符或目标不唯一，未联系。请重新确认。",
+            }
         frame = await self._find_existing_search_frame(p, require_visible=False)
         if not frame:
             return {"status": "error", "message": "搜索页面不可用，请重新检查页面。"}
 
-        expected = visible[index]
+        expected = expect_id
         if blocked := await self._page_blocker(p):
             return blocked
         if not await self._click_card(frame, index, expected):
             return {
                 "status": "error",
+                "error": "target_mismatch",
                 "message": "列表已变化，未联系。请重新核对编号。",
             }
 
@@ -791,6 +864,7 @@ class BossScraper:
         if not dialog:
             return {
                 "status": "error",
+                "error": "target_mismatch",
                 "message": "候选人身份不匹配，未联系。请人工核对页面。",
             }
         result = await self._attempt_contact(dialog, message, expected=expected)

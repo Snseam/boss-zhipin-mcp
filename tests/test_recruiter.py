@@ -203,7 +203,7 @@ def test_unverified_greeting_never_changes_status(app, status):
         "status": status,
         "ids": {"expectId": "c"},
     }
-    result = call(app.boss_greet_by_index, index=0)
+    result = call(app.boss_greet_by_index, index=0, expect_id="c")
     assert result["status"] in ("error", "unknown")
     assert reopen(app).get("c")["status"] == "new"
 
@@ -243,7 +243,10 @@ def test_greeting_outcome_without_delivery_receipt(app, button, monkeypatch):
     scraper.get_visible_expect_ids = AsyncMock(return_value=["c"])
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     expected = "unknown" if button else "error"
-    assert asyncio.run(scraper.greet_by_index(0, "test"))["status"] == expected
+    assert (
+        asyncio.run(scraper.greet_by_index(0, "test", expect_id="c"))["status"]
+        == expected
+    )
     assert (
         asyncio.run(scraper.send_greeting("https://www.zhipin.com/", "test"))["status"]
         == expected
@@ -325,7 +328,7 @@ def test_greeting_identity_mismatch_stops_before_contact(app, monkeypatch):
     )
     scraper.get_visible_expect_ids = AsyncMock(return_value=["c"])
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
-    assert asyncio.run(scraper.greet_by_index(0))["status"] == "error"
+    assert asyncio.run(scraper.greet_by_index(0, expect_id="c"))["status"] == "error"
     wrong_dialog.query_selector_all.assert_not_called()
 
 
@@ -431,7 +434,7 @@ def test_invalid_share_image_is_optional(app, monkeypatch):
     page.query_selector.return_value = None
     image = AsyncMock()
     image.get_attribute.return_value = "data:image/png;base64"
-    page.query_selector_all.side_effect = [[AsyncMock()], [image]]
+    page.query_selector_all.side_effect = [[AsyncMock()], [image], []]
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     assert asyncio.run(scraper._extract_share_link(page, AsyncMock(), 0)) == ("", "")
 
@@ -1164,7 +1167,7 @@ def test_redirect_stops_before_contact_or_read(app):
 def test_parallel_browser_operation_refuses_without_side_effect(app):
     async def check():
         async with app._page_lock:
-            result = await app.boss_greet_by_index(index=0)
+            result = await app.boss_greet_by_index(index=0, expect_id="c")
             assert result["error_code"] == "BROWSER_UNAVAILABLE"
             assert (await app.boss_pipeline_status())["total"] == 3
         app._scraper.greet_by_index.assert_not_called()
@@ -1227,7 +1230,7 @@ def test_verification_blocks_search_input_and_contact(app):
     frame = AsyncMock()
     scraper._find_existing_search_frame = AsyncMock(return_value=frame)
     assert asyncio.run(scraper.search_candidates("test"))[0]["needs_verification"]
-    assert asyncio.run(scraper.greet_by_index(0))["needs_verification"]
+    assert asyncio.run(scraper.greet_by_index(0, expect_id="c"))["needs_verification"]
     frame.evaluate.assert_not_called()
     frame.query_selector.assert_not_called()
 
@@ -1362,6 +1365,62 @@ def test_rc_new_store_cannot_reuse_old_epoch(app, tmp_path):
     assert call(app.boss_query_db, since=start)[0]["resync_required"]
 
 
+def test_rc_greeting_binds_user_confirmed_id(app):
+    browser = app._browser
+    browser.page = mock_page()
+    sc = app._scraper = app.BossScraper(browser)
+    sc.get_visible_expect_ids = AsyncMock(return_value=["different"])
+    sc._click_card = AsyncMock()
+    sc._find_existing_search_frame = AsyncMock()
+    result = call(app.boss_greet_by_index, index=0, expect_id="confirmed")
+    assert result["error_code"] == "TARGET_MISMATCH"
+    sc._click_card.assert_not_called()
+    sc._find_existing_search_frame.assert_not_called()
+
+
+def test_rc_missing_greeting_id_rejected_by_protocol(app):
+    app._scraper.greet_by_index.return_value = {"status": "unknown"}
+
+    async def check():
+        async with Client(app.mcp) as client:
+            result = await client.call_tool(
+                "boss_greet_by_index", {"index": 0}, raise_on_error=False
+            )
+            assert result.is_error
+            app._scraper.greet_by_index.assert_not_called()
+
+    asyncio.run(check())
+
+
+def test_rc_unrelated_tab_recovers_without_touching_it(app):
+    browser = app._browser = app.BossBrowser()
+    wrong = SimpleNamespace(url="https://example.invalid/", is_closed=lambda: False)
+    right = SimpleNamespace(
+        url="https://www.zhipin.com/web/chat/index", is_closed=lambda: False
+    )
+    browser._context = SimpleNamespace(pages=[wrong, right])
+    browser._page = wrong
+    browser._browser = SimpleNamespace(is_connected=lambda: True)
+    assert asyncio.run(app.get_browser()).page is right
+    assert app._scraper is None
+    assert wrong.url == "https://example.invalid/"
+
+
+def test_rc_partial_on_disconnect_before_view(app, monkeypatch):
+    scraper = app._scraper
+    scraper.search_candidates.return_value = [
+        {"expectId": "saved", "index": 0, "notes": "private"}
+    ]
+    monkeypatch.setattr(
+        app, "get_scraper", AsyncMock(side_effect=[scraper, RuntimeError("disconnect")])
+    )
+    rows = call(app.boss_multi_search, keywords=["first", "second"])
+    assert rows[0]["_partial"] and rows[0]["error_code"] == "BROWSER_UNAVAILABLE"
+    assert rows[0]["viewed_before_stop"] == 0 and rows[1]["new"] == 1
+    assert rows[2]["expectId"] == "saved" and "private" not in str(rows)
+    assert reopen(app).has("saved") and scraper.search_candidates.await_count == 1
+
+
 @pytest.mark.parametrize(
     "key,value",
     [
@@ -1390,3 +1449,143 @@ def test_rc_report_rejects_list_city(app, tmp_path):
     app._db.update("c", status="shortlisted")
     with pytest.raises(app.ToolError, match="INVALID_ARGUMENT"):
         call(app.boss_export_report)
+
+
+def rc_search_fixture(app, monkeypatch):
+    from unittest.mock import Mock
+
+    browser = app._browser
+    browser.page = page = mock_page()
+    browser.random_delay = AsyncMock()
+    page.on = Mock()
+    page.remove_listener = Mock()
+    frame = AsyncMock()
+    frame.url = "https://www.zhipin.com/web/frame/search"
+    frame.is_detached = lambda: False
+    frame.query_selector.return_value.input_value.return_value = "first"
+    scraper = app._scraper = app.BossScraper(
+        browser, throttle_file="", min_search_interval=0
+    )
+    scraper._get_search_frame = AsyncMock(return_value=frame)
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    return page, frame
+
+
+def test_rc_explicit_empty_continues_next_keyword(app, monkeypatch):
+    from playwright.async_api import TimeoutError as WaitTimeout
+
+    page, frame = rc_search_fixture(app, monkeypatch)
+    frame.wait_for_selector.side_effect = [WaitTimeout("no card"), True]
+    frame.evaluate.side_effect = [True, 50, [{"expectId": "second-id"}]]
+    results = call(app.boss_multi_search, keywords=["first", "second"], auto_view=False)
+    assert results[0]["total_new"] == 1
+    assert results[1]["fetched"] == 0 and results[2]["fetched"] == 1
+    assert page.remove_listener.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "state", ["unconfirmed", "login", "verification", "keyword_changed"]
+)
+def test_rc_unknown_timeout_or_gate_never_means_zero(app, monkeypatch, state):
+    from playwright.async_api import TimeoutError as WaitTimeout
+
+    page, frame = rc_search_fixture(app, monkeypatch)
+
+    async def interrupted(*args, **kwargs):
+        if state == "verification":
+            page.evaluate.return_value = "text:安全验证"
+        if state == "login":
+            page.url = "https://www.zhipin.com/web/user/login"
+            page.evaluate.side_effect = [None, "login"]
+        if state == "keyword_changed":
+            frame.query_selector.return_value.input_value.return_value = "other"
+        raise WaitTimeout("no card")
+
+    frame.wait_for_selector.side_effect = interrupted
+    frame.evaluate.return_value = state != "unconfirmed"
+    result = call(app.boss_multi_search, keywords=["first", "second"], auto_view=False)
+    assert result[0]["_partial"] and result[0]["completed_keywords"] == 0
+    expected = {"verification": "VERIFICATION_REQUIRED", "login": "LOGIN_REQUIRED"}
+    assert result[0]["error_code"] == expected.get(state, "SEARCH_FAILED")
+    assert page.remove_listener.call_count == 1
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_rc_share_panel_closed_even_after_decode_failure(app, monkeypatch, failed):
+    page = mock_page()
+    page.query_selector.return_value = None
+    panel = AsyncMock()
+    close = AsyncMock()
+    panel.query_selector_all.return_value = [close]
+    image = AsyncMock()
+    image.get_attribute.return_value = "data:image/png;base64,aQ=="
+    page.query_selector_all.side_effect = [[AsyncMock()], [image], [panel]]
+    scraper = app.BossScraper(app._browser)
+    scraper._find_share_icon_position = AsyncMock(return_value=(1, 2))
+
+    def save(*args):
+        if failed:
+            raise OSError("simulated write failure")
+        return "url", "image"
+
+    scraper._save_share_card = save
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    if failed:
+        with pytest.raises(OSError):
+            asyncio.run(scraper._extract_share_link(page, AsyncMock(), 0))
+    else:
+        assert asyncio.run(scraper._extract_share_link(page, AsyncMock(), 0)) == (
+            "url",
+            "image",
+        )
+    close.click.assert_awaited_once()
+    panel.wait_for_element_state.assert_awaited_once()
+
+
+def test_rc_existing_share_panel_stops_without_clicking(app, monkeypatch, tmp_path):
+    page = app._browser.page = mock_page()
+    page.query_selector.return_value = AsyncMock()
+    scraper = app._scraper = app.BossScraper(app._browser)
+    scraper.search_candidates = AsyncMock(
+        return_value=[{"expectId": "d", "index": 0}, {"expectId": "e", "index": 1}]
+    )
+    scraper._find_existing_search_frame = AsyncMock()
+    scraper._click_card = AsyncMock(return_value=True)
+    scraper._candidate_dialog = AsyncMock(return_value=(AsyncMock(), {"expectId": "d"}))
+    scraper._resume_screenshots = AsyncMock(return_value=[b"dummy"])
+    monkeypatch.setattr(app.scraper_mod, "SCREENSHOT_DIR", str(tmp_path))
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    result = call(app.boss_multi_search, keywords=["first"])
+    assert result[0]["_partial"] and result[0]["error"] == "share_panel_open"
+    assert scraper._click_card.await_count <= 1
+    page.query_selector_all.assert_not_called()
+
+
+@pytest.mark.parametrize("panels", [0, 1, 2])
+def test_rc_unverified_share_cleanup_stops(app, panels):
+    page = mock_page()
+    panel = AsyncMock()
+    panel.query_selector_all.return_value = []
+    page.query_selector_all.return_value = [panel] * panels
+    page.query_selector.return_value = AsyncMock()
+    scraper = app.BossScraper(app._browser)
+    with pytest.raises(app.scraper_mod.SharePanelBlocked):
+        asyncio.run(scraper._finish_share(page))
+    if panels != 1:
+        panel.query_selector_all.assert_not_called()
+
+
+def test_rc_ambiguous_recovery_requires_user(app):
+    browser = app._browser = app.BossBrowser()
+    wrong = SimpleNamespace(url="https://example.invalid/", is_closed=lambda: False)
+    tabs = [
+        SimpleNamespace(
+            url="https://www.zhipin.com/web/chat/index", is_closed=lambda: False
+        )
+        for _ in range(2)
+    ]
+    browser._context = SimpleNamespace(pages=[wrong, *tabs])
+    browser._page = wrong
+    with pytest.raises(RuntimeError, match="无法唯一"):
+        asyncio.run(app.get_browser())
+    assert browser._page is wrong

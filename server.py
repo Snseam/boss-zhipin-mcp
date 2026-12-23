@@ -94,6 +94,9 @@ async def get_browser() -> BossBrowser:
     global _browser, _scraper
     if _browser is None or not _browser.is_alive:
         if _browser is not None:
+            if _browser.recover_recruiter_page():
+                _scraper = None
+                return _browser
             try:
                 await _browser.close()
             except (PlaywrightError, RuntimeError, OSError):
@@ -212,7 +215,8 @@ def _stop_required(result):
     return (
         result.get("needs_verification")
         or result.get("error_code") == "TARGET_MISMATCH"
-        or result.get("error") in ("risk_control", "login_required", "rate_limit")
+        or result.get("error")
+        in ("risk_control", "login_required", "rate_limit", "share_panel_open")
     )
 
 
@@ -271,8 +275,19 @@ def _save_view(expected, share_url):
     )
 
 
-async def _view_batch(scraper, browser, rows, stats):
+async def _view_batch(rows, stats):
     stats.update(viewed=0, view_failed=0)
+    if not rows:
+        return None
+    try:
+        scraper = await get_scraper()
+        browser = await get_browser()
+    except (PlaywrightError, RuntimeError, OSError) as exc:
+        return _failure("boss_multi_search", exc)
+    return await _view_rows(scraper, browser, rows, stats)
+
+
+async def _view_rows(scraper, browser, rows, stats):
     for row in rows:
         try:
             result = await _checked_view(scraper, row.get("index"), row["expectId"])
@@ -375,9 +390,7 @@ async def boss_multi_search(
             row["_source_keyword"] = kw
         all_new_candidates.extend(new)
         if auto_view:
-            stop = await _view_batch(
-                await get_scraper(), await get_browser(), new, stats
-            )
+            stop = await _view_batch(new, stats)
             if stop:
                 notice = {
                     **stop,
@@ -517,14 +530,23 @@ async def boss_view_by_expect_id(expect_id: str) -> dict:
 @mcp.tool()
 @guarded
 @browser_action
-async def boss_greet_by_index(index: int, message: str = "") -> dict:
-    """尝试联系当前列表中的候选人。须事先核对身份、内容及授权。
+async def boss_greet_by_index(
+    index: Annotated[int, Field(ge=0, strict=True)],
+    message: str = "",
+    *,
+    expect_id: str,
+) -> dict:
+    """按当前索引和用户事先确认的 expect_id 联系一人。不得用当前页面编号代替已确认编号。
 
     点击可能产生外部操作。unknown 表示无法核实结果，请人工检查，禁止自动重试。
     不自动写入 greeted。
     """
+    if not expect_id or expect_id.strip() != expect_id:
+        raise ToolError("请提供用户确认的非空 expect_id，编号两端不能带空格。")
     scraper = await get_scraper()
-    result = await scraper.greet_by_index(index, message)
+    result = await scraper.greet_by_index(index, message, expect_id=expect_id)
+    if result.get("error") == "target_mismatch":
+        return problem("TARGET_MISMATCH", result["message"], error="target_mismatch")
     return _greeting_outcome(result)
 
 
