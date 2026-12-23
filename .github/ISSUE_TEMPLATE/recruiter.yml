@@ -1,0 +1,37 @@
+name: 问题反馈或建议
+description: 报告可复现的问题或建议使用场景
+body:
+  - type: markdown
+    attributes:
+      value: 请仅使用虚构数据。不要粘贴简历、登录二维码、Cookie、密钥、调试地址或含个人路径的完整日志。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及哪部分？
+      options:
+        - 安装与连接
+        - MCP 工具或本地进度
+        - 页面兼容性
+        - 招聘者 Skill
+        - 功能建议
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 系统、Python、客户端与项目版本
+      placeholder: 例如 macOS / Python 3.12 / Codex / 开发版
+  - type: textarea
+    id: steps
+    attributes:
+      label: 想完成什么？实际发生了什么？
+      description: 请说明能否在只读演示中复现，附最小步骤、预期结果和脱敏后的错误码。
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私检查
+      options:
+        - label: 已确认内容不包含真实候选人信息或登录凭据。
+          required: true
