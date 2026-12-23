@@ -4,4 +4,4 @@
 
 演示只使用 boss-recruiter-demo 下的 boss_pipeline_status 和 boss_query_db。进度应含 demo=true，共 3 人。查询演示变化时用 demo_baseline 作为 since，预期一次更新和一次新增。cursor 表示当前时点，从它查应为零。演示重启会重置，不得读写正式进度。服务身份或工具列表不符就停止。
 
-正式环境自检用 .venv/bin/python server.py --check，Windows 用 .venv\Scripts\python.exe。读 stderr 的 JSON，按 checks 中的 error 排查。warning 或 skipped 不代表整体不可用。无 CDP 可查本地。发现旧库请用户先备份再正式启动。stdio 等待输入正常，仅 HTTP 用 /mcp。不要把调试端点、凭据或个人资料发给外部服务。
+源码正式环境自检用 .venv/bin/python server.py --check，Windows 用 .venv\Scripts\python.exe。独立安装的 wheel 用 boss-zhipin-mcp --check。未指定 BOSS_DATA_DIR 时 wheel 在用户目录读写，源码入口使用仓库根目录。目录不符时停止并询问，不移动文件。读 stderr 的 JSON，按 checks 中的 error 排查。warning 或 skipped 不代表整体不可用。无 CDP 可查本地。发现旧库请用户先备份再正式启动。stdio 等待输入正常，仅 HTTP 用 /mcp。不要把调试端点、凭据或个人资料发给外部服务。

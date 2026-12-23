@@ -1,4 +1,4 @@
-检查点仅用于当前仓库对应的正式本地服务。只有用户要求记住或继续进度时使用。先核对项目与客户端。以下命令在仓库根目录运行，PY 代表 .venv/bin/python（Windows 为 .venv\Scripts\python.exe），CLIENT 仅取 claude-code 或 codex。无本地工具权限或无法辨明客户端时仅使用本次会话的游标并说明限制。禁止传入姓名、编号、备注、令牌或未经核对的命令文本。游标由 32 位小写十六进制标识和一个或三个十进制序号组成，各段以冒号分隔。分页游标含本轮边界，必须原样传回，不能截短或拼接。
+检查点仅用于当前仓库对应的正式本地服务。只有用户要求记住或继续进度时使用。先核对客户端和数据目录。--check 不返回实际路径，不能证明两个进程使用同一目录。来源或目录不明时先请用户确认启动方式与目录是否一致，不要试读其他位置。若服务配置了 BOSS_DATA_DIR，脚本必须使用同一绝对路径，不能自行猜测。独立安装包可以用 boss-recruiter-checkpoint 替代 PY checkpoint.py。以下命令在仓库根目录运行，PY 代表 .venv/bin/python（Windows 为 .venv\Scripts\python.exe），CLIENT 仅取 claude-code 或 codex。无本地工具权限或无法辨明客户端时仅使用本次会话的游标并说明限制。禁止传入姓名、编号、备注、令牌或未经核对的命令文本。游标由 32 位小写十六进制标识和一个或三个十进制序号组成，各段以冒号分隔。分页游标含本轮边界，必须原样传回，不能截短或拼接。
 
 1. 先执行 PY checkpoint.py CLIENT，保存返回的原值 OLD。cursor 为 null 表示没有基准，不能还原历史。用户要求建立基准时调用 boss_pipeline_status()，处理完用 PY checkpoint.py CLIENT --save BASE 保存其 cursor。普通进度查询不要默认写入。已有 OLD 不用最新基准替换。
 2. 上次以来的变化用 boss_query_db(since=OLD, limit=10)，只传这两个参数。先排查协议错误和首项 error_code，再核对 _delta、count、has_more、next_cursor。只汇报新增或更新的最新状态，不能当成逐次操作日志。
