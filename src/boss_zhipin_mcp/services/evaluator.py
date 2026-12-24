@@ -1,5 +1,19 @@
 """Candidate evaluation — keyword-based scoring."""
 
+_POSITIVE_KEYWORDS = (
+    "产品经理",
+    "ai",
+    "大模型",
+    "saas",
+    "b端",
+    "需求分析",
+    "prd",
+    "数据分析",
+)
+_NEGATIVE_KEYWORDS = ("应届", "实习", "兼职")
+_SECTION_FIELDS = (("education", "教育", "; "), ("skills", "技能", ", "))
+_EXPERIENCE_FIELDS = (("work_history", "工作经历"), ("project_experience", "项目经验"))
+
 
 class CandidateEvaluator:
     """Evaluates candidates against job requirements using keyword matching.
@@ -19,24 +33,12 @@ class CandidateEvaluator:
         strengths = []
         weaknesses = []
 
-        positive_keywords = [
-            "产品经理",
-            "ai",
-            "大模型",
-            "saas",
-            "b端",
-            "需求分析",
-            "prd",
-            "数据分析",
-        ]
-        negative_keywords = ["应届", "实习", "兼职"]
-
-        for kw in positive_keywords:
+        for kw in _POSITIVE_KEYWORDS:
             if kw in resume_text:
                 score += 5
                 strengths.append(f"包含关键词: {kw}")
 
-        for kw in negative_keywords:
+        for kw in _NEGATIVE_KEYWORDS:
             if kw in resume_text:
                 score -= 10
                 weaknesses.append(f"包含风险词: {kw}")
@@ -57,10 +59,7 @@ class CandidateEvaluator:
         parts = []
         if resume.get("name"):
             parts.append(f"姓名：{resume['name']}")
-        for key, label, separator in (
-            ("education", "教育", "; "),
-            ("skills", "技能", ", "),
-        ):
+        for key, label, separator in _SECTION_FIELDS:
             value = resume.get(key)
             if value:
                 text = (
@@ -69,7 +68,7 @@ class CandidateEvaluator:
                     else str(value)
                 )
                 parts.append(f"{label}：{text}")
-        parts.extend(self._experience(resume))
+        self._append_experience(parts, resume)
         if resume.get("self_description"):
             parts.append(f"自我描述：{resume['self_description']}")
         if resume.get("full_text") and not resume.get("work_history"):
@@ -77,13 +76,13 @@ class CandidateEvaluator:
         return "\n".join(parts)
 
     @staticmethod
-    def _experience(resume):
-        for key, label in (
-            ("work_history", "工作经历"),
-            ("project_experience", "项目经验"),
-        ):
+    def _append_experience(parts, resume):
+        for key, label in _EXPERIENCE_FIELDS:
             value = resume.get(key)
             if value:
-                yield f"{label}："
-                for item in value if isinstance(value, list) else [value]:
-                    yield f"  - {item}"
+                parts.append(f"{label}：")
+                if isinstance(value, list):
+                    for item in value:
+                        parts.append(f"  - {item}")
+                else:
+                    parts.append(f"  - {value}")
