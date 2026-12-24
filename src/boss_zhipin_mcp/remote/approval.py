@@ -13,6 +13,7 @@ from fastmcp.exceptions import ToolError
 
 SOCKET = Path("/tmp/boss-approval/operator.sock")
 TTL = 180
+_REQ_ID_RE = re.compile(r"[0-9a-f]{24}")
 
 
 @dataclass(repr=False)
@@ -29,12 +30,14 @@ class Request:
 class Approvals:
     def __init__(self):
         self.pending = {}
+        self._by_id = {}
 
     def _expire(self, client, request_id):
         current = self.pending.get(client)
         if current and current.request_id == request_id:
             current.timer.cancel()
             del self.pending[client]
+            self._by_id.pop(request_id, None)
 
     def require(self, identity, name, arguments, *, matched=None, login_epoch=None):
         client = identity[0]
@@ -61,12 +64,14 @@ class Approvals:
                 raise ToolError("审批内容过长，请缩小操作范围。")
             if current:
                 current.timer.cancel()
+                self._by_id.pop(current.request_id, None)
             key = secrets.token_hex(12)
             timer = asyncio.get_running_loop().call_later(
                 TTL, self._expire, client, key
             )
             current = Request(key, client, binding, summary, monotonic() + TTL, timer)
             self.pending[client] = current
+            self._by_id[key] = current
         if not current.approved:
             raise ToolError(
                 f"需管理员在容器终端核对并批准请求 {current.request_id}；未执行，请勿自动重试。"
@@ -74,9 +79,9 @@ class Approvals:
         self._expire(client, current.request_id)
 
     def find(self, request_id):
-        for request in self.pending.values():
-            if request.request_id == request_id and monotonic() < request.deadline:
-                return request
+        request = self._by_id.get(request_id)
+        if request is not None and monotonic() < request.deadline:
+            return request
         return None
 
     async def operator(self, reader, writer):
@@ -109,7 +114,7 @@ def main():
     args = parser.parse_args()
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         sys.exit("请使用私有交互终端审批，不要重定向输入或输出。")
-    if not re.fullmatch("[0-9a-f]{24}", args.request_id):
+    if not _REQ_ID_RE.fullmatch(args.request_id):
         sys.exit("审批编号无效，请核对待审批请求。")
     try:
         with socket.socket(socket.AF_UNIX) as client, client.makefile("rb") as stream:

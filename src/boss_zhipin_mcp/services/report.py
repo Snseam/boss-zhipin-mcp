@@ -1,15 +1,28 @@
-def render_report(db, job, top_n, include_detail):
-    from datetime import datetime
+import heapq
+from datetime import date
 
+
+def _top_shortlisted(rows, top_n):
+    if top_n < len(rows) // 2:
+        ranked = heapq.nlargest(
+            top_n,
+            enumerate(rows),
+            key=lambda item: (item[1].get("score", 0), -item[0]),
+        )
+        return [row for _, row in ranked]
+    rows.sort(key=lambda x: x.get("score", 0), reverse=True)
+    return rows[:top_n]
+
+
+def render_report(db, job, top_n, include_detail):
     db.refresh()
     shortlisted = db.query(status="shortlisted", limit=None)
-    shortlisted.sort(key=lambda x: x.get("score", 0), reverse=True)
-    top = shortlisted[:top_n]
+    top = _top_shortlisted(shortlisted, top_n)
 
     if not top:
         return "累计入围名单为空：本地没有 shortlisted 状态的候选人。"
 
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = date.today().isoformat()
 
     lines = []
     title = job.get("title") or "未指定岗位"

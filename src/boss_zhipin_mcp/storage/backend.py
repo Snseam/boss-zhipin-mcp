@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 cancellation = ContextVar("storage_cancellation", default=None)
+_HEX32_RE = re.compile(r"[a-f0-9]{32}")
 
 
 class WriteRejected(OSError):
@@ -30,7 +31,7 @@ def check_active():
 
 
 def connector_identity(identifier):
-    if not re.fullmatch("[a-f0-9]{32}", identifier):
+    if not _HEX32_RE.fullmatch(identifier):
         raise ValueError("存储标识无效，请检查配对配置。")
     return f"connector:{identifier}".encode()
 
@@ -56,10 +57,21 @@ class SnapshotStore(Protocol):
     def write(self, data: bytes, expected: bytes | None) -> None: ...
 
 
+def _stat_stamp(info):
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
+
+
 class FileStore:
     def __init__(self, path):
         self.path = Path(path).absolute()
         self.identity = os.fsencode(os.path.realpath(self.path))
+        self.last_write_stamp = None
 
     def cursor_identity(self):
         if self.path.name != "candidates_db.json":
@@ -82,18 +94,12 @@ class FileStore:
 
     def stamp(self):
         try:
-            info = self.path.stat()
+            return _stat_stamp(self.path.stat())
         except FileNotFoundError:
             return None
-        return (
-            info.st_dev,
-            info.st_ino,
-            info.st_size,
-            info.st_mtime_ns,
-            info.st_ctime_ns,
-        )
 
     def write(self, data, expected):
+        self.last_write_stamp = None
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         temp = self.path.with_name(self.path.name + ".tmp")
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -101,7 +107,20 @@ class FileStore:
             with os.fdopen(fd, "wb") as stream:
                 check_revision(self.read(), expected)
                 stream.write(data)
+                stream.flush()
+                written = os.fstat(stream.fileno())
             os.replace(temp, self.path)
         except (OSError, DatabaseChanged):
             temp.unlink(missing_ok=True)
             raise
+        try:
+            after = self.stamp()
+        except OSError:
+            after = None
+        if (
+            after is not None
+            and written.st_ino != 0
+            and after[:4]
+            == (written.st_dev, written.st_ino, written.st_size, written.st_mtime_ns)
+        ):
+            self.last_write_stamp = after

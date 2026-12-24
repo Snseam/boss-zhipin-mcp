@@ -1,5 +1,7 @@
 import asyncio
 import base64
+import contextlib
+import io
 import logging
 import os
 import tempfile
@@ -8,15 +10,29 @@ from playwright.async_api import Error as PlaywrightError
 
 from .page import RecruiterPage
 
-try:
-    import io
+_QR_DEPS = None
 
-    from PIL import Image
-    from pyzbar.pyzbar import decode as decode_qr
 
-    HAS_QR_DECODER = True
-except (ImportError, OSError):
-    HAS_QR_DECODER = False
+def _load_qr_deps():
+    global _QR_DEPS
+    if _QR_DEPS is not None:
+        return _QR_DEPS
+    try:
+        from PIL import Image
+        from pyzbar.pyzbar import ZBarSymbol
+        from pyzbar.pyzbar import decode as decode_qr
+
+        _QR_DEPS = (Image, decode_qr, (ZBarSymbol.QRCODE,))
+    except (ImportError, OSError):
+        _QR_DEPS = False
+    return _QR_DEPS
+
+
+def __getattr__(name):
+    if name == "HAS_QR_DECODER":
+        return bool(_load_qr_deps())
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 log = logging.getLogger("boss-scraper")
 
@@ -90,27 +106,38 @@ class ResumeReader(RecruiterPage):
                 "error": "target_mismatch",
                 "message": "截图期间页面已变化，请重新核对。",
             }
-        paths = await asyncio.to_thread(self._save_screenshots, index, shots)
+        save_task = asyncio.create_task(
+            asyncio.to_thread(self._save_screenshots, index, shots)
+        )
         # Extract share link by clicking the forward icon on canvas
         share_url = ""
         share_card_path = ""
+        awaited = False
         try:
-            share_url, share_card_path = await self._extract_share_link(
-                p, resume_iframe_el, index
-            )
-        except SharePanelBlocked:
-            return {
-                "error": "share_panel_open",
-                "message": "无法确认分享面板已关闭，已停止。请人工核对并关闭面板。",
-            }
-        except (PlaywrightError, OSError, ValueError, RuntimeError):
-            log.warning("Share link unavailable; check the original profile manually.")
+            try:
+                share_url, share_card_path = await self._extract_share_link(
+                    p, resume_iframe_el, index
+                )
+            except SharePanelBlocked:
+                return {
+                    "error": "share_panel_open",
+                    "message": "无法确认分享面板已关闭，已停止。请人工核对并关闭面板。",
+                }
+            except (PlaywrightError, OSError, ValueError, RuntimeError):
+                log.warning(
+                    "Share link unavailable; check the original profile manually."
+                )
 
-        if not (await self._candidate_dialog(p, expected))[0]:
-            return {
-                "error": "target_mismatch",
-                "message": "页面已变化，未更新分享链接。请人工核对。",
-            }
+            if not (await self._candidate_dialog(p, expected))[0]:
+                return {
+                    "error": "target_mismatch",
+                    "message": "页面已变化，未更新分享链接。请人工核对。",
+                }
+            awaited = True
+            paths = await save_task
+        finally:
+            if not awaited:
+                await self._drain_save_task(save_task)
         await self._close_resume(dialog)
 
         return {
@@ -120,6 +147,15 @@ class ResumeReader(RecruiterPage):
             "share_card": share_card_path,
             "pages": len(paths),
         }
+
+    @staticmethod
+    async def _drain_save_task(task):
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            return
+        with contextlib.suppress(OSError, ValueError, RuntimeError):
+            await task
 
     async def _resume_screenshots(self, dialog, resume_iframe_el):
         # Screenshot the dialog (captures the canvas-rendered resume)
@@ -172,17 +208,21 @@ class ResumeReader(RecruiterPage):
 
         return all_screenshots
 
-    def _save_image(self, prefix, data):
-        os.makedirs(SCREENSHOT_DIR, mode=0o700, exist_ok=True)
+    def _write_image(self, prefix, data):
         with tempfile.NamedTemporaryFile(
             prefix=prefix, suffix=".png", dir=SCREENSHOT_DIR, delete=False
         ) as stream:
             stream.write(data)
             return stream.name
 
+    def _save_image(self, prefix, data):
+        os.makedirs(SCREENSHOT_DIR, mode=0o700, exist_ok=True)
+        return self._write_image(prefix, data)
+
     def _save_screenshots(self, index, all_screenshots):
+        os.makedirs(SCREENSHOT_DIR, mode=0o700, exist_ok=True)
         return [
-            self._save_image(f"resume_{index}_p{i}_", shot)
+            self._write_image(f"resume_{index}_p{i}_", shot)
             for i, shot in enumerate(all_screenshots)
         ]
 
@@ -266,13 +306,17 @@ class ResumeReader(RecruiterPage):
         except ValueError:
             return "", ""
         path = self._save_image(f"share_{index}_", image)
-        if not HAS_QR_DECODER:
+        if globals().get("HAS_QR_DECODER") is False:
             return "", path
+        deps = _load_qr_deps()
+        if not deps:
+            return "", path
+        image_cls, decode_qr, symbols = deps
         try:
-            with Image.open(io.BytesIO(image)) as img:
-                results = decode_qr(img)
+            with image_cls.open(io.BytesIO(image)) as img:
+                results = decode_qr(img.convert("L"), symbols=symbols)
             return results[0].data.decode("utf-8") if results else "", path
-        except (OSError, ValueError, RuntimeError, Image.DecompressionBombError):
+        except (OSError, ValueError, RuntimeError, image_cls.DecompressionBombError):
             log.warning(
                 "Could not decode the share card QR code; check the saved image manually."
             )

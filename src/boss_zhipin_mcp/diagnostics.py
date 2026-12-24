@@ -9,6 +9,7 @@ import os
 import platform
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from urllib.parse import urlsplit
 
@@ -123,8 +124,14 @@ def _profile(root):
         return _item("skipped", "安装 PyYAML 后再检查岗位配置。")
     import yaml
 
+    loader = getattr(yaml, "CSafeLoader", None)
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = path.read_text(encoding="utf-8")
+        data = (
+            yaml.load(raw, Loader=loader)
+            if loader is not None and hasattr(yaml, "load")
+            else yaml.safe_load(raw)
+        )
     except (yaml.YAMLError, OSError, UnicodeError):
         return _item("error", "无法读取岗位配置，请检查 YAML 语法、编码和权限。")
     if not valid_profile(data):
@@ -244,26 +251,31 @@ def _cdp():
 
 def _checks():
     python_ok = sys.version_info >= (3, 12)
-    chrome = find_system_chrome()
-    qr = _available("PIL.Image", "open") and _available("pyzbar.pyzbar", "decode")
-    try:
-        root = data_dir()
-        local = {"profile": _profile(root), "database": _database(root)}
-    except (OSError, ValueError):
-        local = {
-            "profile": _item("skipped", "请核对 BOSS_DATA_DIR。"),
-            "database": _item(
-                "error", "请核对 BOSS_DATA_DIR，使用可访问的本机绝对目录。"
-            ),
-        }
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        cdp_future = pool.submit(_cdp)
+        chrome = find_system_chrome()
+        qr = _available("PIL.Image", "open") and _available("pyzbar.pyzbar", "decode")
+        deps = _dependencies()
+        env = _environment()
+        try:
+            root = data_dir()
+            local = {"profile": _profile(root), "database": _database(root)}
+        except (OSError, ValueError):
+            local = {
+                "profile": _item("skipped", "请核对 BOSS_DATA_DIR。"),
+                "database": _item(
+                    "error", "请核对 BOSS_DATA_DIR，使用可访问的本机绝对目录。"
+                ),
+            }
+        cdp = cdp_future.result()
     return {
         "python": (
             _item("ok", "Python 版本符合要求。")
             if python_ok
             else _item("error", "请使用 Python 3.12 或更高版本。")
         ),
-        "dependencies": _dependencies(),
-        "environment": _environment(),
+        "dependencies": deps,
+        "environment": env,
         **local,
         "chrome": (
             _item("ok", "已找到系统浏览器。")
@@ -272,7 +284,7 @@ def _checks():
                 "warning", "未找到系统 Chrome 或 Edge，请检查 BOSS_CHROME_PATH。"
             )
         ),
-        "cdp": _cdp(),
+        "cdp": cdp,
         "qr_decoder": (
             _item("ok", "二维码解码可用。")
             if qr
@@ -321,13 +333,12 @@ def find_system_chrome() -> str | None:
 
 
 def _browser_paths(system):
-    candidates: list[str] = []
     if system == "Darwin":
-        candidates = [
+        yield from (
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
             "/Applications/Chromium.app/Contents/MacOS/Chromium",
             "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        ]
+        )
     elif system == "Windows":
         local_app_data = os.getenv("LOCALAPPDATA", "")
         program_files = os.getenv("PROGRAMFILES", r"C:\Program Files")
@@ -335,12 +346,8 @@ def _browser_paths(system):
         for base in (program_files, program_files_x86, local_app_data):
             if not base:
                 continue
-            candidates.append(
-                os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")
-            )
-            candidates.append(
-                os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe")
-            )
+            yield os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")
+            yield os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe")
     else:
         for binary in (
             "google-chrome",
@@ -351,6 +358,4 @@ def _browser_paths(system):
         ):
             found = shutil.which(binary)
             if found:
-                candidates.append(found)
-
-    return candidates
+                yield found

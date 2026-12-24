@@ -19,10 +19,23 @@ COMPACT_FIELDS = (
     "score",
 )
 LOCAL_READ = {"readOnlyHint": True, "openWorldHint": False}
+_IMMUTABLE_TYPES = (str, int, float, bool)
+
+
+def _detach(value):
+    if value is None or type(value) in _IMMUTABLE_TYPES:
+        return value
+    if isinstance(value, list):
+        return [_detach(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _detach(v) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_detach(item) for item in value)
+    return deepcopy(value)
 
 
 def compact(row):
-    return {key: row[key] for key in COMPACT_FIELDS if key in row}
+    return {key: _detach(row[key]) for key in COMPACT_FIELDS if key in row}
 
 
 def _query(db, *, detail="full", **filters):
@@ -32,8 +45,8 @@ def _query(db, *, detail="full", **filters):
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
     if detail == "compact":
-        rows = [compact(row) for row in rows]
-    return deepcopy(rows)
+        return [compact(row) for row in rows]
+    return [{k: _detach(v) for k, v in row.items()} for row in rows]
 
 
 def _delta(db, since, limit):

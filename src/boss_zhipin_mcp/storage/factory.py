@@ -6,6 +6,7 @@ from . import candidates
 from .backend import FileStore
 
 BACKENDS = ("file", "postgres", "supabase", "connector")
+_STORE_ID_RE = re.compile(r"[a-f0-9]{32}")
 
 
 def backend_name(env=None):
@@ -20,7 +21,7 @@ def backend_name(env=None):
 
 def store_id(config):
     value = config.get("BOSS_STORE_ID", "")
-    if not re.fullmatch("[a-f0-9]{32}", value):
+    if not _STORE_ID_RE.fullmatch(value):
         raise ValueError("请为每个独立存储配置唯一的 32 位小写十六进制 BOSS_STORE_ID。")
     return value
 

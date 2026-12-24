@@ -1,6 +1,7 @@
 """Authenticated, outbound HTTPS polling for one user-owned candidate file."""
 
 import argparse
+import asyncio
 import base64
 import errno
 import hashlib
@@ -12,6 +13,7 @@ import secrets
 import socket
 import ssl
 import sys
+import threading
 import time
 from concurrent.futures import Future
 from threading import Lock
@@ -35,6 +37,9 @@ from .factory import secret, store_id
 
 MAX_FRAME = 16 * 1024 * 1024
 ROUTE = "/storage/exchange"
+_DIGEST_RE = re.compile(r"[0-9a-f]{64}")
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43,128}")
+_POLL_STATE = threading.local()
 
 
 def encode(data):
@@ -45,17 +50,20 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
-def decode(value):
+def _decode_with_parsed(value):
     if value is None:
-        return None
+        return None, None
     data = base64.b64decode(value, validate=True)
-    decode_snapshot(data)
-    return data
+    return data, decode_snapshot(data)
+
+
+def decode(value):
+    return _decode_with_parsed(value)[0]
 
 
 class ConnectorStore:
     def __init__(self, identifier, digest):
-        if not re.fullmatch("[0-9a-f]{64}", digest):
+        if not _DIGEST_RE.fullmatch(digest):
             raise ValueError(
                 "请配置 BOSS_CONNECTOR_SHA256，仅使用独立连接器令牌的摘要。"
             )
@@ -65,10 +73,18 @@ class ConnectorStore:
         self._lock = Lock()
         self.pending = None
         self.last_seen = None
+        self._decoded = None
 
     @property
     def online(self):
         return self.last_seen is not None and time.monotonic() - self.last_seen < 10
+
+    def take_decoded(self, rev):
+        cached = self._decoded
+        self._decoded = None
+        if cached is not None and cached[0] == rev:
+            return cached[1]
+        return None
 
     def _dispatch(self, job):
         reply = Future()
@@ -110,13 +126,18 @@ class ConnectorStore:
         return key, result
 
     def read(self):
+        self._decoded = None
         _, result = self._request("read")
         try:
-            return decode(result["data"])
+            data, parsed = _decode_with_parsed(result["data"])
         except (ValueError, KeyError, TypeError):
             raise OSError("本机返回内容异常，请重新核对连接。") from None
+        if data is not None:
+            self._decoded = (revision(data), parsed)
+        return data
 
     def write(self, data, expected):
+        self._decoded = None
         key, result = self._request(
             "write", data=encode(data), expected=expected.hex() if expected else None
         )
@@ -156,7 +177,7 @@ class ConnectorStore:
         from starlette.responses import JSONResponse, Response
 
         keys = request.headers.getlist("x-boss-connector")
-        if len(keys) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", keys[0]):
+        if len(keys) != 1 or not _TOKEN_RE.fullmatch(keys[0]):
             return Response(status_code=401)
         digest = hashlib.sha256(keys[0].encode()).hexdigest()
         if not secrets.compare_digest(digest, self.digest):
@@ -167,27 +188,48 @@ class ConnectorStore:
             if len(body) > MAX_FRAME:
                 return Response(status_code=413)
         try:
-            result = self.exchange(json.loads(body))
+            payload = (
+                await asyncio.to_thread(json.loads, body)
+                if len(body) > 65536
+                else json.loads(body)
+            )
+            result = self.exchange(payload)
         except (ValueError, RecursionError):
             return Response(status_code=400)
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-def _apply_write(store, current, job):
+def _apply_write(store, current, job, cache):
     expected = bytes.fromhex(job["expected"]) if job["expected"] is not None else None
     check_revision(current, expected)
     data = decode(job["data"])
     if data is None:
         raise ValueError("Missing payload")
-    if current is not None:
+    if current is not None and (cache is None or cache.get("raw") != current):
         decode_snapshot(current)
     store.write(data, expected)
     if store.read() != data:
         raise OSError("Local storage did not confirm the write")
+    if cache is not None:
+        cache["raw"] = data
+        cache["b64"] = job["data"]
     return revision(data).hex()
 
 
-def apply_job(store, identifier, job):
+def _encode_read(current, cache):
+    if current is None:
+        return None
+    if cache is not None and cache.get("raw") == current:
+        return cache["b64"]
+    decode_snapshot(current)
+    encoded = encode(current)
+    if cache is not None:
+        cache["raw"] = current
+        cache["b64"] = encoded
+    return encoded
+
+
+def apply_job(store, identifier, job, *, cache=None):
     key = job["id"]
     try:
         if (
@@ -197,15 +239,13 @@ def apply_job(store, identifier, job):
             raise ValueError("Unexpected or expired job")
         current = store.read()
         if job["op"] == "read":
-            if current is not None:
-                decode_snapshot(current)
-            return {"id": key, "status": "ok", "data": encode(current)}
+            return {"id": key, "status": "ok", "data": _encode_read(current, cache)}
         if job["op"] != "write":
             raise ValueError("Unknown operation")
         return {
             "id": key,
             "status": "ok",
-            "revision": _apply_write(store, current, job),
+            "revision": _apply_write(store, current, job, cache),
         }
     except DatabaseChanged:
         return {"id": key, "status": "conflict"}
@@ -213,28 +253,96 @@ def apply_job(store, identifier, job):
         return {"id": key, "status": "error"}
 
 
-def poll(address, token, message, context):
+class _GatewayUnavailable(ConnectionError):
+    pass
+
+
+_STALE_KEEPALIVE_ERRORS = (
+    http.client.RemoteDisconnected,
+    http.client.BadStatusLine,
+    ConnectionResetError,
+    BrokenPipeError,
+    ssl.SSLEOFError,
+    ssl.SSLZeroReturnError,
+)
+
+
+def _acquire_connection(address, context):
+    target = (address.hostname, address.port)
+    cached_target = getattr(_POLL_STATE, "target", None)
+    cached_context = getattr(_POLL_STATE, "context", None)
+    conn = getattr(_POLL_STATE, "conn", None)
+    if (
+        conn is not None
+        and cached_target == target
+        and cached_context is context
+        and conn.sock is not None
+    ):
+        return conn, True
+    if conn is not None:
+        conn.close()
     conn = http.client.HTTPSConnection(
         address.hostname, address.port, timeout=10, context=context
     )
-    try:
-        conn.request(
-            "POST",
-            ROUTE,
-            json.dumps(message).encode(),
-            {"Content-Type": "application/json", "X-Boss-Connector": token},
-        )
-        response = conn.getresponse()
-        if response.status in (502, 503, 504):
-            raise ConnectionError("Storage gateway temporarily unavailable.")
-        if response.status != 200:
-            raise ValueError("Check connector authorization and storage ID.")
-        body = response.read(MAX_FRAME + 1)
-        if len(body) > MAX_FRAME:
-            raise ValueError("Storage frame too large.")
-        return json.loads(body)
-    finally:
+    _POLL_STATE.target = target
+    _POLL_STATE.context = context
+    _POLL_STATE.conn = conn
+    return conn, False
+
+
+def _drop_connection():
+    conn = getattr(_POLL_STATE, "conn", None)
+    _POLL_STATE.conn = None
+    _POLL_STATE.target = None
+    _POLL_STATE.context = None
+    if conn is not None:
         conn.close()
+
+
+def _send_poll(conn, token, payload):
+    conn.request(
+        "POST",
+        ROUTE,
+        payload,
+        {
+            "Content-Type": "application/json",
+            "X-Boss-Connector": token,
+            "Connection": "keep-alive",
+        },
+    )
+    response = conn.getresponse()
+    if response.status in (502, 503, 504):
+        response.read(1024)
+        raise _GatewayUnavailable("Storage gateway temporarily unavailable.")
+    if response.status != 200:
+        response.read(1024)
+        raise ValueError("Check connector authorization and storage ID.")
+    body = response.read(MAX_FRAME + 1)
+    if len(body) > MAX_FRAME:
+        raise ValueError("Storage frame too large.")
+    if response.will_close:
+        _drop_connection()
+    return json.loads(body)
+
+
+def poll(address, token, message, context):
+    payload = json.dumps(message, separators=(",", ":")).encode()
+    conn, reused = _acquire_connection(address, context)
+    try:
+        return _send_poll(conn, token, payload)
+    except _STALE_KEEPALIVE_ERRORS:
+        _drop_connection()
+        if not reused or "id" in message:
+            raise
+        conn, _ = _acquire_connection(address, context)
+        try:
+            return _send_poll(conn, token, payload)
+        except BaseException:
+            _drop_connection()
+            raise
+    except BaseException:
+        _drop_connection()
+        raise
 
 
 def connect(root, identifier):
@@ -249,13 +357,15 @@ def connect(root, identifier):
     ):
         raise ValueError("Set BOSS_CONNECTOR_URL to an HTTPS origin.")
     token = secret(os.environ, "BOSS_CONNECTOR_TOKEN")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
+    if not _TOKEN_RE.fullmatch(token):
         raise ValueError("Invalid connector token")
     context = ssl.create_default_context(cafile=os.getenv("BOSS_CONNECTOR_CA_FILE"))
     _poll_loop(root, identifier, address, token, context)
 
 
 def _transient(exc):
+    if isinstance(exc, (ssl.SSLEOFError, ssl.SSLZeroReturnError)):
+        return True
     if isinstance(exc, ssl.SSLError):
         return False
     if isinstance(exc, (ConnectionError, TimeoutError, http.client.HTTPException)):
@@ -272,25 +382,29 @@ def _transient(exc):
 
 def _poll_loop(root, identifier, address, token, context):
     store = FileStore(root / "candidates_db.json")
+    cache = {}
     reply = {}
     delay = 1
-    while True:
-        try:
-            job = poll(address, token, {"store": identifier, **reply}, context)
-        except (OSError, http.client.HTTPException) as exc:
-            if not _transient(exc):
-                raise
+    try:
+        while True:
+            try:
+                job = poll(address, token, {"store": identifier, **reply}, context)
+            except (OSError, http.client.HTTPException) as exc:
+                if not _transient(exc):
+                    raise
+                reply = {}
+                time.sleep(delay)
+                delay = min(delay * 2, 30)
+                continue
+            delay = 1
             reply = {}
-            time.sleep(delay)
-            delay = min(delay * 2, 30)
-            continue
-        delay = 1
-        reply = {}
-        if job:
-            check_pair(root, identifier)
-            reply = apply_job(store, identifier, job)
-        else:
-            time.sleep(1)
+            if job:
+                check_pair(root, identifier)
+                reply = apply_job(store, identifier, job, cache=cache)
+            else:
+                time.sleep(1)
+    finally:
+        _drop_connection()
 
 
 def check_pair(root, identifier):

@@ -72,10 +72,11 @@ class RecruiterPage:
             primary = await element.content_frame() if element else None
         except PlaywrightError:
             primary = None
-        candidates = [primary] + [
+        candidates = ([primary] if primary is not None else []) + [
             frame
             for frame in p.frames
-            if any(key in frame.url for key in SEARCH_FRAME_URL_KEYWORDS)
+            if frame is not primary
+            and any(key in frame.url for key in SEARCH_FRAME_URL_KEYWORDS)
         ]
         for frame in candidates:
             if await self._is_search_frame_usable(frame, require_visible):
@@ -104,15 +105,8 @@ class RecruiterPage:
                     }
                 }
                 const text = (document.body && document.body.innerText) || '';
-                const keywords = [
-                    '安全验证', '滑动验证', '请完成验证',
-                    '请进行安全验证', '操作过于频繁', '行为异常',
-                    '访问异常', '账号存在异常'
-                ];
-                for (const kw of keywords) {
-                    if (text.includes(kw)) return 'text:' + kw;
-                }
-                return null;
+                const match = /安全验证|滑动验证|请完成验证|请进行安全验证|操作过于频繁|行为异常|访问异常|账号存在异常/.exec(text);
+                return match ? 'text:' + match[0] : null;
             }""")
             return reason or None
         except PlaywrightError as exc:
