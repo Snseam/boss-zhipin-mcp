@@ -252,6 +252,11 @@ class CandidateDB:
         parsed = take(current) if take is not None else None
         return decode_snapshot(data) if parsed is None else parsed
 
+    def _clear_store_decoded(self):
+        take = getattr(self.store, "take_decoded", None)
+        if take is not None:
+            take(None)
+
     def refresh(self):
         stamp = self.store.stamp() if isinstance(self.store, FileStore) else None
         if stamp is not None and stamp == self._read_stamp and self._state is not None:
@@ -261,6 +266,7 @@ class CandidateDB:
         if self._state is None or current != self._revision:
             self._preview = None
             if data is None and self._revision is not None:
+                self._clear_store_decoded()
                 raise DatabaseChanged("候选人库已移除，请核对存储后重启服务。")
             self._state = (
                 self._decode_from_store(data, current)
@@ -270,6 +276,8 @@ class CandidateDB:
             self._revision = current
             self._trusted = True
             self._reset_caches()
+        else:
+            self._clear_store_decoded()
         self._read_stamp = stamp
 
     def _sync(self):
@@ -359,14 +367,10 @@ class CandidateDB:
         if self._state is None:
             self.refresh()
             return
-        if (
-            isinstance(self.store, FileStore)
-            and self._read_stamp is not None
-            and self.store.stamp() == self._read_stamp
-        ):
-            return
         try:
-            check_revision(self.store.read(), self._revision)
+            data = self.store.read()
+            self._clear_store_decoded()
+            check_revision(data, self._revision)
         except (DatabaseChanged, OSError):
             self._preview = None
             raise
@@ -496,7 +500,7 @@ class CandidateDB:
         self._dirty_rows.add(eid)
         self._stats_cache = None
         if self._status_index is not None:
-            self._status_index.setdefault("new", []).append(entry)
+            self._status_index.setdefault("new", []).append((eid, entry))
         self._mark_changed(eid, added=True)
         return True
 
@@ -598,9 +602,11 @@ class CandidateDB:
 
     def _get_status_index(self):
         if self._status_index is None:
-            index: dict[str, list[dict]] = {}
-            for row in self._data["candidates"].values():
-                index.setdefault(row.get("status", "unknown"), []).append(row)
+            index: dict[str, list[tuple[str, dict]]] = {}
+            for eid, row in self._data["candidates"].items():
+                status = row.get("status")
+                if isinstance(status, str):
+                    index.setdefault(status, []).append((eid, row))
             self._status_index = index
         return self._status_index
 
@@ -623,7 +629,7 @@ class CandidateDB:
             row = self.get(expect_id)
             rows = [row] if row and (not status or row.get("status") == status) else []
         elif status:
-            rows = self._get_status_index().get(status, ())
+            rows = [row for _, row in self._get_status_index().get(status, ())]
         else:
             rows = self._data["candidates"].values()
         if has_share_url is None and not source_keyword and not date_from:
@@ -647,9 +653,7 @@ class CandidateDB:
         if key == "expect_ids":
             return value.intersection(rows)
         if key == "status":
-            return frozenset(
-                row["expectId"] for row in self._get_status_index().get(value, ())
-            )
+            return frozenset(eid for eid, _ in self._get_status_index().get(value, ()))
         return frozenset(
             eid
             for eid, row in rows.items()

@@ -112,6 +112,7 @@ class ResumeReader(RecruiterPage):
         # Extract share link by clicking the forward icon on canvas
         share_url = ""
         share_card_path = ""
+        awaited = False
         try:
             try:
                 share_url, share_card_path = await self._extract_share_link(
@@ -132,11 +133,11 @@ class ResumeReader(RecruiterPage):
                     "error": "target_mismatch",
                     "message": "页面已变化，未更新分享链接。请人工核对。",
                 }
+            awaited = True
             paths = await save_task
         finally:
-            if not save_task.done():
-                with contextlib.suppress(OSError):
-                    await save_task
+            if not awaited:
+                await self._drain_save_task(save_task)
         await self._close_resume(dialog)
 
         return {
@@ -146,6 +147,15 @@ class ResumeReader(RecruiterPage):
             "share_card": share_card_path,
             "pages": len(paths),
         }
+
+    @staticmethod
+    async def _drain_save_task(task):
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            return
+        with contextlib.suppress(OSError, ValueError, RuntimeError):
+            await task
 
     async def _resume_screenshots(self, dialog, resume_iframe_el):
         # Screenshot the dialog (captures the canvas-rendered resume)

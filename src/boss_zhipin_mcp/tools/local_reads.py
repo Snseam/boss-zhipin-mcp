@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Annotated, Literal
 
 from fastmcp.exceptions import ToolError
@@ -28,7 +29,9 @@ def _detach(value):
         return [_detach(item) for item in value]
     if isinstance(value, dict):
         return {k: _detach(v) for k, v in value.items()}
-    return value
+    if isinstance(value, tuple):
+        return tuple(_detach(item) for item in value)
+    return deepcopy(value)
 
 
 def compact(row):

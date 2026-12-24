@@ -82,7 +82,7 @@ EXTRACT_CARDS_JS = """() => {
         const skillEls = card.querySelectorAll(".rcd-tags span, .tag-item, [class*='tag']");
         const skills = [];
         for (let i = 0; i < skillEls.length && skills.length < 8; i++) {
-            const s = (skillEls[i].textContent || "").trim();
+            const s = (skillEls[i].innerText || "").trim();
             if (s.length > 0 && s.length < 20) skills.push(s);
         }
 
@@ -144,17 +144,26 @@ class CandidateSearch(RecruiterPage):
             info = os.stat(self._throttle_file)
         except FileNotFoundError:
             return None
-        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+        return (
+            info.st_dev,
+            info.st_ino,
+            info.st_size,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+        )
 
     def _load_throttle_state(self) -> tuple[str, int, float]:
         """Load today's search count and last search timestamp."""
         today = date.today().isoformat()
+        if self._daily_search_date != today:
+            self._throttle_stamp = None
         count = self._daily_search_count if self._daily_search_date == today else 0
         last_ts = self._last_search_ts
-        stamp = self._throttle_file_stamp()
-
-        if stamp is not None and stamp != self._throttle_stamp:
-            try:
+        try:
+            stamp = self._throttle_file_stamp()
+            if stamp is None:
+                self._throttle_stamp = None
+            elif stamp != self._throttle_stamp:
                 with open(self._throttle_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 if isinstance(data, dict):
@@ -164,10 +173,10 @@ class CandidateSearch(RecruiterPage):
                         count = max(count, int(data.get("count", 0) or 0))
                 else:
                     raise TypeError("Invalid counter")
-            except (OSError, ValueError, TypeError, OverflowError) as exc:
-                self._throttle_stamp = None
-                raise OSError("搜索计数不可用，请检查文件和目录权限。") from exc
-            self._throttle_stamp = stamp
+                self._throttle_stamp = stamp
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
+            self._throttle_stamp = None
+            raise OSError("搜索计数不可用，请检查文件和目录权限。") from exc
 
         self._daily_search_date = today
         self._daily_search_count = count
@@ -179,6 +188,7 @@ class CandidateSearch(RecruiterPage):
         self._daily_search_date = today
         self._daily_search_count = count
         self._last_search_ts = last_ts
+        self._throttle_stamp = None
         if not self._throttle_file:
             return
         parent = os.path.dirname(os.path.abspath(self._throttle_file))
@@ -189,13 +199,27 @@ class CandidateSearch(RecruiterPage):
                 json.dump(
                     {"date": today, "count": count, "last_search_ts": last_ts}, stream
                 )
+                stream.flush()
+                written = os.fstat(stream.fileno())
             os.replace(temp, self._throttle_file)
-            self._throttle_stamp = self._throttle_file_stamp()
-        except OSError:
-            self._throttle_stamp = None
+        except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(temp)
             raise
+        with contextlib.suppress(OSError):
+            after = self._throttle_file_stamp()
+            if (
+                after is not None
+                and written.st_ino != 0
+                and after[:4]
+                == (
+                    written.st_dev,
+                    written.st_ino,
+                    written.st_size,
+                    written.st_mtime_ns,
+                )
+            ):
+                self._throttle_stamp = after
 
     def _check_daily_search_limit(self) -> dict | None:
         """Return an error dict if today's search quota is exhausted."""

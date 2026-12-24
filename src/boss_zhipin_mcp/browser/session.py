@@ -348,11 +348,14 @@ class BossBrowser:
         url_is_verify = self._is_verification_url(page.url)
         try:
             has_verify = await self.page.evaluate("""() => {
-                const els = document.querySelectorAll(
-                    '.verify-wrap,.captcha,.slider-verify,[class*="verify"],[class*="captcha"],.boss-popup__wrapper'
-                );
-                for (const el of els) {
-                    if (el.offsetWidth > 0) return true;
+                const selectors = [
+                    '.verify-wrap', '.captcha', '.slider-verify',
+                    '[class*="verify"]', '[class*="captcha"]',
+                    '.boss-popup__wrapper'
+                ];
+                for (const sel of selectors) {
+                    const el = document.querySelector(sel);
+                    if (el && el.offsetWidth > 0) return true;
                 }
                 const text = (document.body && document.body.innerText) || '';
                 return /安全验证|滑动验证|请完成验证|操作过于频繁|行为异常|访问异常/.test(text);

@@ -8,7 +8,7 @@ _BOSS_HOSTS = frozenset(("www.zhipin.com", "zhipin.com", "login.zhipin.com"))
 def is_boss_url(url):
     if (
         not isinstance(url, str)
-        or not url.startswith("https://")
+        or url[:8].lower() != "https://"
         or "\\" in url
         or any(ord(c) < 33 for c in url)
     ):

@@ -124,9 +124,14 @@ def _profile(root):
         return _item("skipped", "安装 PyYAML 后再检查岗位配置。")
     import yaml
 
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    loader = getattr(yaml, "CSafeLoader", None)
     try:
-        data = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)
+        raw = path.read_text(encoding="utf-8")
+        data = (
+            yaml.load(raw, Loader=loader)
+            if loader is not None and hasattr(yaml, "load")
+            else yaml.safe_load(raw)
+        )
     except (yaml.YAMLError, OSError, UnicodeError):
         return _item("error", "无法读取岗位配置，请检查 YAML 语法、编码和权限。")
     if not valid_profile(data):

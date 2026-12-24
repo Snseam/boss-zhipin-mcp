@@ -18,11 +18,16 @@ _BROWSER_MODULES = ("session", "page", "search", "resume", "contact")
 
 
 def playwright_error():
-    mod = sys.modules.get("playwright.async_api") or sys.modules.get(
-        "playwright._impl._errors"
-    )
-    err = getattr(mod, "Error", None)
-    return (err,) if err is not None else ()
+    errors = []
+    for name in ("playwright.async_api", "playwright._impl._errors"):
+        err = getattr(sys.modules.get(name), "Error", None)
+        if (
+            isinstance(err, type)
+            and issubclass(err, BaseException)
+            and err not in errors
+        ):
+            errors.append(err)
+    return tuple(errors)
 
 
 class BrowserActions:

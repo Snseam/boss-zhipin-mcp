@@ -113,10 +113,14 @@ class FileStore:
         except (OSError, DatabaseChanged):
             temp.unlink(missing_ok=True)
             raise
-        after = self.stamp()
+        try:
+            after = self.stamp()
+        except OSError:
+            after = None
         if (
             after is not None
             and written.st_ino != 0
-            and after[:2] == (written.st_dev, written.st_ino)
+            and after[:4]
+            == (written.st_dev, written.st_ino, written.st_size, written.st_mtime_ns)
         ):
             self.last_write_stamp = after

@@ -2,16 +2,21 @@
 
 import asyncio
 import hashlib
+import http.client
 import io
 import json
 import os
+import ssl
 import subprocess
 import sys
+from unittest.mock import AsyncMock, Mock
+from urllib.parse import urlsplit
 
 import pytest
 from PIL import Image
 
-from boss_zhipin_mcp.browser import console
+from boss_zhipin_mcp.browser import console, resume
+from boss_zhipin_mcp.browser.urls import is_boss_url
 from boss_zhipin_mcp.remote.auth import ClientVerifier
 from boss_zhipin_mcp.services.scoring import score_candidates
 from boss_zhipin_mcp.storage import candidates, connector
@@ -226,3 +231,126 @@ def test_render_qr_matches_reference_pixel_mapping():
         expected_rows.append(f"    {line}    ")
     expected = "\033[30;107m" + "\n".join(expected_rows + [border, border]) + "\033[0m"
     assert actual == expected
+
+
+def test_status_index_handles_int_expect_id_missing_and_unhashable_status(tmp_path):
+    path = tmp_path / "edge.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "candidates": {
+                    "1001": {"expectId": 1001, "status": "new"},
+                    "no-status": {"expectId": "no-status"},
+                    "bad-status": {"expectId": "bad-status", "status": ["list"]},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    db = CandidateDB(path)
+    assert db.query(status="unknown") == []
+    assert [r["expectId"] for r in db.query(status="new")] == [1001]
+
+    preview = db.cleanup(
+        expect_ids=None, status="unknown", before_date=None, confirmation_token=None
+    )
+    assert preview["matched"] == 0
+
+    preview = db.cleanup(
+        expect_ids=None, status="new", before_date=None, confirmation_token=None
+    )
+    assert preview["matched"] == 1
+    result = db.cleanup(
+        expect_ids=None,
+        status="new",
+        before_date=None,
+        confirmation_token=preview["confirmation_token"],
+    )
+    assert result["cleared"] == 1 and not db.has("1001") and db.has("no-status")
+
+
+def test_connector_keepalive_ssl_eof_retry_and_gateway_no_double_retry(monkeypatch):
+    assert connector._transient(ssl.SSLEOFError())
+    assert connector._transient(ssl.SSLZeroReturnError())
+    assert not connector._transient(ssl.SSLCertVerificationError())
+
+    address = urlsplit("https://example.invalid")
+    ctx = object()
+    attempts = []
+
+    def make_conn(host, port, timeout, context):
+        conn = Mock()
+        conn.sock = object()
+
+        def request(method, route, payload, headers):
+            attempts.append(json.loads(payload))
+
+        conn.request.side_effect = request
+        if len(attempts) == 0:
+            # First call succeeds and leaves keep-alive socket cached.
+            resp = Mock(status=200, will_close=False)
+            resp.read.return_value = b"{}"
+            conn.getresponse.return_value = resp
+        else:
+            resp = Mock(status=200, will_close=False)
+            resp.read.return_value = b'{"ok":true}'
+            conn.getresponse.return_value = resp
+        return conn
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", make_conn)
+    connector._drop_connection()
+    try:
+        assert connector.poll(address, "t" * 48, {"store": "a" * 32}, ctx) == {}
+        # Simulate idle TLS EOF on reused socket: heartbeat retries once transparently.
+        connector._POLL_STATE.conn.getresponse.side_effect = ssl.SSLEOFError("eof")
+        assert connector.poll(address, "t" * 48, {"store": "a" * 32}, ctx) == {
+            "ok": True
+        }
+        assert len(attempts) == 3
+
+        # HTTP 503 on reused socket must NOT retry immediately inside poll().
+        resp_503 = Mock(status=503, will_close=False)
+        resp_503.read.return_value = b""
+        connector._POLL_STATE.conn.getresponse.side_effect = None
+        connector._POLL_STATE.conn.getresponse.return_value = resp_503
+        with pytest.raises(ConnectionError):
+            connector.poll(address, "t" * 48, {"store": "a" * 32}, ctx)
+        assert len(attempts) == 4
+    finally:
+        connector._drop_connection()
+
+
+def test_connector_decoded_cleared_on_unchanged_refresh():
+    payload = b'{"version":2,"candidates":{"x":{"expectId":"x","status":"new"}}}'
+    store = ConnectorStore("a" * 32, "b" * 64)
+    store._request = lambda op, **kw: (
+        "k",
+        {"status": "ok", "data": connector.encode(payload)},
+    )
+    db = CandidateDB(store)
+    db.refresh()
+    assert store._decoded is None
+    db.refresh()
+    assert store._decoded is None
+
+
+def test_uppercase_https_scheme_and_resume_save_task_cleanup():
+    assert is_boss_url("HTTPS://www.zhipin.com/web/chat/")
+
+    reader = resume.ResumeReader(Mock())
+    reader._resume_screenshots = AsyncMock(return_value=[b"img"])
+    reader._candidate_dialog = AsyncMock(return_value=(AsyncMock(), {"expectId": "e1"}))
+    reader._save_screenshots = Mock(side_effect=OSError("disk full"))
+
+    async def slow_blocked(*_args):
+        await asyncio.sleep(0.01)
+        raise resume.SharePanelBlocked
+
+    reader._extract_share_link = slow_blocked
+    dialog = AsyncMock()
+    dialog.query_selector.return_value = AsyncMock()
+    result = asyncio.run(
+        reader._read_verified_resume(AsyncMock(), dialog, {"expectId": "e1"}, 0)
+    )
+    assert result["error"] == "share_panel_open"

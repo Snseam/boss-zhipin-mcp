@@ -253,18 +253,39 @@ def apply_job(store, identifier, job, *, cache=None):
         return {"id": key, "status": "error"}
 
 
+class _GatewayUnavailable(ConnectionError):
+    pass
+
+
+_STALE_KEEPALIVE_ERRORS = (
+    http.client.RemoteDisconnected,
+    http.client.BadStatusLine,
+    ConnectionResetError,
+    BrokenPipeError,
+    ssl.SSLEOFError,
+    ssl.SSLZeroReturnError,
+)
+
+
 def _acquire_connection(address, context):
-    key = (address.hostname, address.port, id(context))
-    cached_key = getattr(_POLL_STATE, "key", None)
+    target = (address.hostname, address.port)
+    cached_target = getattr(_POLL_STATE, "target", None)
+    cached_context = getattr(_POLL_STATE, "context", None)
     conn = getattr(_POLL_STATE, "conn", None)
-    if conn is not None and cached_key == key and conn.sock is not None:
+    if (
+        conn is not None
+        and cached_target == target
+        and cached_context is context
+        and conn.sock is not None
+    ):
         return conn, True
     if conn is not None:
         conn.close()
     conn = http.client.HTTPSConnection(
         address.hostname, address.port, timeout=10, context=context
     )
-    _POLL_STATE.key = key
+    _POLL_STATE.target = target
+    _POLL_STATE.context = context
     _POLL_STATE.conn = conn
     return conn, False
 
@@ -272,7 +293,8 @@ def _acquire_connection(address, context):
 def _drop_connection():
     conn = getattr(_POLL_STATE, "conn", None)
     _POLL_STATE.conn = None
-    _POLL_STATE.key = None
+    _POLL_STATE.target = None
+    _POLL_STATE.context = None
     if conn is not None:
         conn.close()
 
@@ -291,7 +313,7 @@ def _send_poll(conn, token, payload):
     response = conn.getresponse()
     if response.status in (502, 503, 504):
         response.read(1024)
-        raise ConnectionError("Storage gateway temporarily unavailable.")
+        raise _GatewayUnavailable("Storage gateway temporarily unavailable.")
     if response.status != 200:
         response.read(1024)
         raise ValueError("Check connector authorization and storage ID.")
@@ -308,17 +330,17 @@ def poll(address, token, message, context):
     conn, reused = _acquire_connection(address, context)
     try:
         return _send_poll(conn, token, payload)
-    except (http.client.RemoteDisconnected, http.client.BadStatusLine, ConnectionError):
+    except _STALE_KEEPALIVE_ERRORS:
         _drop_connection()
         if not reused or "id" in message:
             raise
         conn, _ = _acquire_connection(address, context)
         try:
             return _send_poll(conn, token, payload)
-        except (OSError, http.client.HTTPException, ValueError):
+        except BaseException:
             _drop_connection()
             raise
-    except (OSError, http.client.HTTPException, ValueError):
+    except BaseException:
         _drop_connection()
         raise
 
@@ -342,6 +364,8 @@ def connect(root, identifier):
 
 
 def _transient(exc):
+    if isinstance(exc, (ssl.SSLEOFError, ssl.SSLZeroReturnError)):
+        return True
     if isinstance(exc, ssl.SSLError):
         return False
     if isinstance(exc, (ConnectionError, TimeoutError, http.client.HTTPException)):
@@ -361,23 +385,26 @@ def _poll_loop(root, identifier, address, token, context):
     cache = {}
     reply = {}
     delay = 1
-    while True:
-        try:
-            job = poll(address, token, {"store": identifier, **reply}, context)
-        except (OSError, http.client.HTTPException) as exc:
-            if not _transient(exc):
-                raise
+    try:
+        while True:
+            try:
+                job = poll(address, token, {"store": identifier, **reply}, context)
+            except (OSError, http.client.HTTPException) as exc:
+                if not _transient(exc):
+                    raise
+                reply = {}
+                time.sleep(delay)
+                delay = min(delay * 2, 30)
+                continue
+            delay = 1
             reply = {}
-            time.sleep(delay)
-            delay = min(delay * 2, 30)
-            continue
-        delay = 1
-        reply = {}
-        if job:
-            check_pair(root, identifier)
-            reply = apply_job(store, identifier, job, cache=cache)
-        else:
-            time.sleep(1)
+            if job:
+                check_pair(root, identifier)
+                reply = apply_job(store, identifier, job, cache=cache)
+            else:
+                time.sleep(1)
+    finally:
+        _drop_connection()
 
 
 def check_pair(root, identifier):

@@ -80,8 +80,7 @@ class ClientVerifier(TokenVerifier):
         super().__init__()
         self.path = path
         self.edge_host = edge_host
-        self._cached_raw: bytes | None = None
-        self._cached_grants = None
+        self._cache: tuple[bytes, list[ClientGrant]] | None = None
         if edge_host is None:
             self._load_grants()
         else:
@@ -95,17 +94,17 @@ class ClientVerifier(TokenVerifier):
         try:
             raw = self.path.read_bytes()
         except OSError:
-            self._cached_raw = self._cached_grants = None
+            self._cache = None
             raise ValueError("Cannot read clients.json. Check file access.") from None
-        if raw == self._cached_raw and self._cached_grants is not None:
-            return self._cached_grants
+        cached = self._cache
+        if cached is not None and raw == cached[0]:
+            return cached[1]
         try:
             grants = parse_grants(raw)
         except ValueError:
-            self._cached_raw = self._cached_grants = None
+            self._cache = None
             raise
-        self._cached_raw = raw
-        self._cached_grants = grants
+        self._cache = (raw, grants)
         return grants
 
     def get_middleware(self):

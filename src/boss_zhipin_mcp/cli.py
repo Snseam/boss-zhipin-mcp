@@ -34,14 +34,22 @@ def parse_cli_args(argv=None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _require_playwright():
+    try:
+        spec = importlib.util.find_spec("playwright.async_api")
+    except (ImportError, ValueError):
+        spec = None
+    if spec is None:
+        raise ModuleNotFoundError("No module named 'playwright'", name="playwright")
+
+
 def main(argv=None):
     args = parse_cli_args(argv)
     if args.check:
         return run_check()
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)
     try:
-        if importlib.util.find_spec("playwright") is None:
-            raise ModuleNotFoundError("No module named 'playwright'", name="playwright")
+        _require_playwright()
         from .paths import data_dir
         from .server import RecruiterServer
 
