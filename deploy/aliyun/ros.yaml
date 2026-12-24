@@ -1,0 +1,125 @@
+ROSTemplateFormatVersion: "2015-09-01"
+Description: >-
+  Build one private MCP instance from a trusted public HTTPS Git commit in an
+  existing VPC. Requires an Ubuntu 24.04 image with internet access. ECS, disk
+  and outbound traffic are billable. The encrypted data disk survives stack
+  deletion and continues billing until its owner releases it.
+Parameters:
+  VpcId:
+    Type: String
+    AssociationProperty: ALIYUN::ECS::VPC::VPCId
+  ZoneId:
+    Type: String
+    AssociationProperty: ZoneId
+  VSwitchId:
+    Type: String
+    AssociationProperty: ALIYUN::ECS::VSwitch::VSwitchId
+    AssociationPropertyMetadata:
+      VpcId: "${VpcId}"
+      ZoneId: "${ZoneId}"
+  InstanceType:
+    Type: String
+    AssociationProperty: ALIYUN::ECS::Instance::InstanceType
+    AssociationPropertyMetadata:
+      ZoneId: "${ZoneId}"
+    Description: Choose an x86_64 instance supporting ESSD in this zone.
+  ImageId:
+    Type: String
+    AssociationProperty: ALIYUN::ECS::Image::ImageId
+    Description: Select an official Ubuntu 24.04 x86_64 image with cloud-init.
+  KeyPairName:
+    Type: String
+    AssociationProperty: ALIYUN::ECS::KeyPair::KeyPairName
+  OperatorCidr:
+    Type: String
+    Description: Single trusted administrator IPv4 address with /32 suffix.
+    AllowedPattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/32$'
+  DataDiskGiB:
+    Type: Number
+    Default: 40
+    MinValue: 20
+    MaxValue: 1024
+  SourceRepository:
+    Type: String
+    Description: Trusted public repository or fork. Its pinned code runs as root. Do not embed credentials.
+    AllowedPattern: "^https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+$"
+  SourceCommit:
+    Type: String
+    Description: Full audited commit ID containing deploy/vm/bootstrap.sh.
+    AllowedPattern: "^[0-9a-f]{40}$"
+  ClientDigest:
+    Type: String
+    NoEcho: true
+    Description: Lowercase SHA-256 digest of a user-held high-entropy bearer token (43-128 base64url characters). Never enter the token itself.
+    AllowedPattern: "^[0-9a-f]{64}$"
+  Mode:
+    Type: String
+    Default: readonly
+    AllowedValues: [readonly, browser]
+    Description: Browser enables search and record updates after manual login, not contact or deletion.
+Resources:
+  SecurityGroup:
+    Type: ALIYUN::ECS::SecurityGroup
+    Properties:
+      VpcId: { Ref: VpcId }
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          PortRange: "22/22"
+          SourceCidrIp: { Ref: OperatorCidr }
+  DataDisk:
+    Type: ALIYUN::ECS::Disk
+    DeletionPolicy: Retain
+    Properties:
+      ZoneId: { Ref: ZoneId }
+      DiskCategory: cloud_essd
+      Size: { Ref: DataDiskGiB }
+      Encrypted: true
+  Instance:
+    Type: ALIYUN::ECS::Instance
+    Properties:
+      ZoneId: { Ref: ZoneId }
+      VpcId: { Ref: VpcId }
+      VSwitchId: { Ref: VSwitchId }
+      SecurityGroupId: { Ref: SecurityGroup }
+      ImageId: { Ref: ImageId }
+      InstanceType: { Ref: InstanceType }
+      KeyPairName: { Ref: KeyPairName }
+      SystemDiskCategory: cloud_essd
+      SystemDiskSize: 60
+      InternetChargeType: PayByTraffic
+      InternetMaxBandwidthOut: 5
+      UserData:
+        Fn::Base64:
+          Fn::Sub: |
+            #!/bin/bash
+            set -euo pipefail
+            umask 022
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y ca-certificates git docker.io docker-compose-v2 openssl
+            systemctl enable --now docker
+            mkdir /opt/boss-recruiter
+            cd /opt/boss-recruiter
+            git init -q
+            git -c http.followRedirects=false fetch --depth=1 '${SourceRepository}' '${SourceCommit}'
+            test "$(git rev-parse FETCH_HEAD)" = '${SourceCommit}'
+            git checkout --detach FETCH_HEAD
+            bash deploy/vm/bootstrap.sh '${DataDisk.DiskId}' '${ClientDigest}' '${Mode}'
+  Attachment:
+    Type: ALIYUN::ECS::DiskAttachment
+    Properties:
+      InstanceId: { Ref: Instance }
+      DiskId: { Ref: DataDisk }
+      DeleteWithInstance: false
+Outputs:
+  PublicIp:
+    Value: { Fn::GetAtt: [Instance, PublicIp] }
+  RetainedDataDisk:
+    Value: { Ref: DataDisk }
+  Readiness:
+    Value: "After cloud-init finishes, check systemctl status boss-recruiter. Stack creation alone does not confirm service readiness."
+  Tunnel:
+    Value:
+      Fn::Sub: "ssh -N -L 127.0.0.1:8090:127.0.0.1:8090 root@${Instance.PublicIp}"
+  Endpoint:
+    Value: "https://localhost:8090/mcp via the SSH tunnel. Trust only the cert.pem retrieved via authenticated SSH from /etc/boss-access. The initial grant expires after 90 days."

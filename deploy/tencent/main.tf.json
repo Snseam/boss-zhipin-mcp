@@ -1,0 +1,115 @@
+{
+  "terraform": {
+    "required_version": ">= 1.5",
+    "required_providers": {
+      "tencentcloud": {
+        "source": "tencentcloudstack/tencentcloud",
+        "version": "~> 1.81"
+      }
+    }
+  },
+  "provider": { "tencentcloud": { "region": "${var.region}" } },
+  "variable": {
+    "region": { "type": "string" },
+    "zone": { "type": "string" },
+    "vpc_id": { "type": "string" },
+    "subnet_id": { "type": "string" },
+    "image_id": {
+      "type": "string",
+      "description": "Official Ubuntu 24.04 x86_64 with cloud-init"
+    },
+    "instance_type": { "type": "string" },
+    "key_id": { "type": "string" },
+    "operator_cidr": {
+      "type": "string",
+      "validation": {
+        "condition": "${can(cidrnetmask(var.operator_cidr)) && endswith(var.operator_cidr, \"/32\")}",
+        "error_message": "Use a single trusted IPv4 /32."
+      }
+    },
+    "repository": {
+      "type": "string",
+      "validation": {
+        "condition": "${can(regex(\"^https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+$\", var.repository))}",
+        "error_message": "Use a trusted public HTTPS Git repository without credentials."
+      }
+    },
+    "commit": {
+      "type": "string",
+      "validation": {
+        "condition": "${can(regex(\"^[0-9a-f]{40}$\", var.commit))}",
+        "error_message": "Pin the audited source commit."
+      }
+    },
+    "client_digest": {
+      "type": "string",
+      "sensitive": true,
+      "validation": {
+        "condition": "${can(regex(\"^[0-9a-f]{64}$\", var.client_digest))}",
+        "error_message": "Provide only the token SHA-256 digest."
+      }
+    },
+    "browser": { "type": "bool", "default": false }
+  },
+  "resource": {
+    "tencentcloud_security_group": { "mcp": { "name": "recruiter-ssh-only" } },
+    "tencentcloud_security_group_rule": {
+      "admin": {
+        "security_group_id": "${tencentcloud_security_group.mcp.id}",
+        "type": "ingress",
+        "ip_protocol": "TCP",
+        "port_range": "22",
+        "cidr_ip": "${var.operator_cidr}",
+        "policy": "ACCEPT"
+      },
+      "outbound": {
+        "security_group_id": "${tencentcloud_security_group.mcp.id}",
+        "type": "egress",
+        "ip_protocol": "ALL",
+        "port_range": "ALL",
+        "cidr_ip": "0.0.0.0/0",
+        "policy": "ACCEPT"
+      }
+    },
+    "tencentcloud_cbs_storage": {
+      "data": {
+        "storage_name": "recruiter-data",
+        "availability_zone": "${var.zone}",
+        "storage_type": "CLOUD_SSD",
+        "storage_size": 40,
+        "encrypt": true,
+        "lifecycle": { "prevent_destroy": true }
+      }
+    },
+    "tencentcloud_instance": {
+      "mcp": {
+        "depends_on": ["tencentcloud_security_group_rule.outbound"],
+        "availability_zone": "${var.zone}",
+        "vpc_id": "${var.vpc_id}",
+        "subnet_id": "${var.subnet_id}",
+        "image_id": "${var.image_id}",
+        "instance_type": "${var.instance_type}",
+        "key_ids": ["${var.key_id}"],
+        "system_disk_type": "CLOUD_PREMIUM",
+        "system_disk_size": 60,
+        "allocate_public_ip": true,
+        "internet_max_bandwidth_out": 5,
+        "internet_charge_type": "TRAFFIC_POSTPAID_BY_HOUR",
+        "orderly_security_groups": ["${tencentcloud_security_group.mcp.id}"],
+        "user_data": "${base64encode(templatefile(\"${path.module}/init.sh.tftpl\", {repo = var.repository, commit = var.commit, disk = tencentcloud_cbs_storage.data.id, digest = var.client_digest, mode = var.browser ? \"browser\" : \"readonly\"}))}"
+      }
+    },
+    "tencentcloud_cbs_storage_attachment": {
+      "data": {
+        "storage_id": "${tencentcloud_cbs_storage.data.id}",
+        "instance_id": "${tencentcloud_instance.mcp.id}"
+      }
+    }
+  },
+  "output": {
+    "ssh_tunnel": {
+      "value": "ssh -N -L 127.0.0.1:8090:127.0.0.1:8090 ubuntu@${tencentcloud_instance.mcp.public_ip}"
+    },
+    "retained_disk": { "value": "${tencentcloud_cbs_storage.data.id}" }
+  }
+}

@@ -1,0 +1,23 @@
+# The service and persistent disk are billable. Supply only client grants
+# (client_id, sha256, scopes, expires_at), never raw bearer tokens.
+services:
+  - type: web
+    name: boss-recruiter
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    numInstances: 1
+    autoDeploy: false
+    healthCheckPath: /healthz
+    disk:
+      name: recruiter-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: BOSS_PLATFORM
+        value: render
+      - key: BOSS_VOLUME_INIT_USER
+        value: "0"
+      - key: BOSS_CLIENTS_JSON
+        sync: false

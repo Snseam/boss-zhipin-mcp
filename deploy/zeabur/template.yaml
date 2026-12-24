@@ -1,0 +1,42 @@
+apiVersion: zeabur.com/v1
+kind: Template
+metadata:
+  name: Recruiter MCP
+spec:
+  description: Single user-owned MCP service. Build the image from your source before deployment. Persistent storage is billable.
+  variables:
+    - key: PUBLIC_DOMAIN
+      type: DOMAIN
+      name: HTTPS domain
+      description: Public hostname for MCP
+    - key: SOURCE_IMAGE
+      type: STRING
+      name: Self-built image
+      description: Registry path and immutable digest of your own build
+    - key: CLIENT_GRANTS
+      type: STRING
+      name: Client grant policy
+      description: JSON array of client_id, sha256, scopes and expires_at. Never supply raw tokens.
+  services:
+    - name: recruiter
+      template: PREBUILT
+      domainKey: PUBLIC_DOMAIN
+      spec:
+        source:
+          image: ${SOURCE_IMAGE}
+        ports:
+          - id: http
+            port: 8090
+            type: HTTP
+        volumes:
+          - id: data
+            dir: /data
+        env:
+          BOSS_PLATFORM:
+            default: zeabur
+          BOSS_PUBLIC_HOST:
+            default: ${PUBLIC_DOMAIN}
+          BOSS_CLIENTS_JSON:
+            default: ${CLIENT_GRANTS}
+          PORT:
+            default: "8090"

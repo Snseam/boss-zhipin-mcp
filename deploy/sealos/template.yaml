@@ -1,0 +1,125 @@
+apiVersion: app.sealos.io/v1
+kind: Template
+metadata:
+  name: boss-recruiter
+spec:
+  title: Recruiter MCP
+  description: Use a user-built image and existing TLS and client policy Secrets. Persistent storage is billable.
+  templateType: inline
+  defaults:
+    app_name:
+      type: string
+      value: recruiter-${{ random(8) }}
+  inputs:
+    image:
+      description: User-built Docker image pinned by digest
+      type: string
+      required: true
+    domain:
+      description: HTTPS hostname routed to this cluster
+      type: string
+      required: true
+    tls_secret:
+      description: Existing TLS Secret name
+      type: string
+      required: true
+    access_secret:
+      description: Existing Secret with a clients.json key containing only grants
+      type: string
+      required: true
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ${{ defaults.app_name }}
+spec:
+  replicas: 1
+  serviceName: ${{ defaults.app_name }}
+  selector:
+    matchLabels:
+      app: ${{ defaults.app_name }}
+  template:
+    metadata:
+      labels:
+        app: ${{ defaults.app_name }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: mcp
+          image: ${{ inputs.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: BOSS_PLATFORM
+              value: sealos
+            - name: BOSS_PUBLIC_HOST
+              value: ${{ inputs.domain }}
+            - name: BOSS_CLIENTS_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: ${{ inputs.access_secret }}
+                  key: clients.json
+          ports:
+            - name: http
+              containerPort: 8090
+          readinessProbe:
+            httpGet:
+              port: http
+              path: /healthz
+              httpHeaders:
+                - name: Host
+                  value: localhost
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${{ defaults.app_name }}
+spec:
+  type: ClusterIP
+  selector:
+    app: ${{ defaults.app_name }}
+  ports:
+    - port: 8090
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ${{ defaults.app_name }}
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: 16m
+spec:
+  tls:
+    - hosts:
+        - ${{ inputs.domain }}
+      secretName: ${{ inputs.tls_secret }}
+  rules:
+    - host: ${{ inputs.domain }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ${{ defaults.app_name }}
+                port:
+                  number: 8090
