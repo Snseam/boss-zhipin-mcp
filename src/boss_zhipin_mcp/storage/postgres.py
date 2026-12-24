@@ -23,10 +23,12 @@ SCHEMA = (
     "ALTER TABLE boss_private.snapshots ENABLE ROW LEVEL SECURITY",
 )
 SELECT = "SELECT payload FROM boss_private.snapshots WHERE store_id = %s"
+_PCT_RE = re.compile(r"%(?![a-fA-F0-9]{2})")
+_HOST_RE = re.compile(r"[a-z0-9.:-]+")
 
 
 def _field(value):
-    if not value or re.search(r"%(?![a-fA-F0-9]{2})", value):
+    if not value or _PCT_RE.search(value):
         raise ValueError
     decoded = unquote(value, errors="strict")
     if not decoded.isprintable():
@@ -41,7 +43,7 @@ def validate_url(url):
             raise ValueError
         if parsed.query not in ("", "sslmode=require", "sslmode=verify-full"):
             raise ValueError
-        if not re.fullmatch(r"[a-z0-9.:-]+", parsed.hostname or "") or parsed.port == 0:
+        if not _HOST_RE.fullmatch(parsed.hostname or "") or parsed.port == 0:
             raise ValueError
         return {
             "host": parsed.hostname,
