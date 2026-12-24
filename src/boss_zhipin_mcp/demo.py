@@ -3,7 +3,7 @@ import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastmcp import Client, FastMCP
+from fastmcp import FastMCP
 
 from . import __version__
 from .storage.candidates import CandidateDB
@@ -31,6 +31,8 @@ def demo_server(folder):
 
 
 async def walkthrough(server):
+    from fastmcp import Client
+
     async with Client(server) as client:
         status = (await client.call_tool("boss_pipeline_status", {})).data
         rows = (await client.call_tool("boss_query_db", {"status": "new"})).data

@@ -21,12 +21,15 @@ MAX_DELAY = 5.0  # 最大随机延迟（秒）
 SEARCH_MIN_INTERVAL, SEARCH_JITTER_MAX, MAX_SEARCHES_PER_DAY = search_limits()
 
 
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def load_profile(path) -> dict | None:
     """Load search profile from YAML config file."""
     if os.path.exists(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
-                data = yaml.safe_load(f)
+                data = yaml.load(f, Loader=_YAML_LOADER)
             return data if isinstance(data, dict) else None
         except (OSError, UnicodeError, yaml.YAMLError):
             log.warning(

@@ -1,12 +1,11 @@
 import asyncio
 import importlib
 import logging
+import sys
 from functools import wraps
 
 from fastmcp.exceptions import ToolError
-from playwright.async_api import Error as PlaywrightError
 
-from .browser import contact, page, resume, search, session
 from .config import load_profile
 from .diagnostics import valid_profile
 from .errors import problem
@@ -15,9 +14,21 @@ from .storage import candidates
 from .storage.backend import FileStore
 from .storage.factory import open_database
 
+_BROWSER_MODULES = ("session", "page", "search", "resume", "contact")
+
+
+def playwright_error():
+    mod = sys.modules.get("playwright.async_api") or sys.modules.get(
+        "playwright._impl._errors"
+    )
+    err = getattr(mod, "Error", None)
+    return (err,) if err is not None else ()
+
 
 class BrowserActions:
     def __init__(self, browser, *, throttle_file=None):
+        from .browser import contact, resume, search
+
         self.search = search.CandidateSearch(browser, throttle_file=throttle_file)
         self.resume = resume.ResumeReader(browser)
         self.contact = contact.CandidateContact(browser)
@@ -45,7 +56,11 @@ class Runtime:
             )
 
     def reload(self):
-        for module in (session, page, search, resume, contact, evaluator, candidates):
+        for name in _BROWSER_MODULES:
+            module = sys.modules.get(f"{__package__}.browser.{name}")
+            if module is not None:
+                importlib.reload(module)
+        for module in (evaluator, candidates):
             importlib.reload(module)
         self.load()
 
@@ -65,10 +80,12 @@ class Runtime:
                 return self.browser
             try:
                 await self.browser.close()
-            except (PlaywrightError, RuntimeError, OSError):
+            except (*playwright_error(), RuntimeError, OSError):
                 logging.getLogger(__name__).warning(
                     "Could not close the previous browser; check the CDP connection."
                 )
+        from .browser import session
+
         self.browser = session.BossBrowser(self.root)
         await self.browser.launch()
         return self.browser
@@ -107,7 +124,7 @@ def browser_action(fn):
                 if not isinstance(db.store, FileStore):
                     await db.run(db.refresh)
                 return await fn(self, *args, **kwargs)
-            except PlaywrightError as exc:
+            except playwright_error() as exc:
                 raise RuntimeError("请核对浏览器状态。") from exc
 
     return run

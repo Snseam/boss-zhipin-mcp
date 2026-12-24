@@ -1,4 +1,5 @@
 import argparse
+import importlib.util
 import logging
 import sys
 
@@ -39,6 +40,8 @@ def main(argv=None):
         return run_check()
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)
     try:
+        if importlib.util.find_spec("playwright") is None:
+            raise ModuleNotFoundError("No module named 'playwright'", name="playwright")
         from .paths import data_dir
         from .server import RecruiterServer
 

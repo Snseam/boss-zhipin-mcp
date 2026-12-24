@@ -3,7 +3,7 @@ from typing import Annotated
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
-from ..browser import session as browser_mod
+from ..browser.urls import is_boss_url
 from ..errors import guarded, problem
 from ..runtime import ToolGroup, browser_action
 
@@ -60,7 +60,7 @@ class ContactTools(ToolGroup):
         Returns:
             发送结果
         """
-        if not browser_mod.is_boss_url(profile_url):
+        if not is_boss_url(profile_url):
             raise ToolError("仅允许 BOSS 直聘 HTTPS 地址，请核对个人页面链接。")
         scraper = await self.runtime.get_actions()
         return self._greeting_outcome(

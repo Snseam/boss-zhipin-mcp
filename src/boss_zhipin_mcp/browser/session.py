@@ -15,22 +15,9 @@ from playwright.async_api import Error as PlaywrightError
 from ..config import BOSS_BASE_URL, MAX_DELAY, MIN_DELAY
 from ..diagnostics import find_system_chrome, local_cdp, probe_cdp
 from ..paths import data_dir
+from .urls import is_boss_url
 
 log = logging.getLogger("boss-browser")
-
-
-def is_boss_url(url):
-    if not isinstance(url, str) or "\\" in url or any(ord(c) < 33 for c in url):
-        return False
-    try:
-        address = urlsplit(url)
-        return address.scheme == "https" and address.netloc.lower() in {
-            "www.zhipin.com",
-            "zhipin.com",
-            "login.zhipin.com",
-        }
-    except ValueError:
-        return False
 
 
 def _page_url(page):
@@ -138,8 +125,8 @@ class BossBrowser:
                 "Could not start Chrome. Check the browser executable and profile permissions."
             )
             return None
-        for _ in range(15):
-            await asyncio.sleep(1)
+        for _ in range(60):
+            await asyncio.sleep(0.25)
             endpoint = await asyncio.to_thread(probe_cdp, "127.0.0.1", 9222)
             if endpoint:
                 return endpoint
@@ -361,19 +348,14 @@ class BossBrowser:
         url_is_verify = self._is_verification_url(page.url)
         try:
             has_verify = await self.page.evaluate("""() => {
-                const text = document.body.innerText || '';
-                const selectors = [
-                    '.verify-wrap', '.captcha', '.slider-verify',
-                    '[class*="verify"]', '[class*="captcha"]',
-                    '.boss-popup__wrapper'
-                ];
-                for (const sel of selectors) {
-                    const el = document.querySelector(sel);
-                    if (el && el.offsetWidth > 0) return true;
+                const els = document.querySelectorAll(
+                    '.verify-wrap,.captcha,.slider-verify,[class*="verify"],[class*="captcha"],.boss-popup__wrapper'
+                );
+                for (const el of els) {
+                    if (el.offsetWidth > 0) return true;
                 }
-                return text.includes('安全验证') || text.includes('滑动验证')
-                    || text.includes('请完成验证') || text.includes('操作过于频繁')
-                    || text.includes('行为异常') || text.includes('访问异常');
+                const text = (document.body && document.body.innerText) || '';
+                return /安全验证|滑动验证|请完成验证|操作过于频繁|行为异常|访问异常/.test(text);
             }""")
         except PlaywrightError:
             if not url_is_verify:

@@ -16,6 +16,9 @@ from .cloud import CloudBrowser
 
 SOCKET = Path("/run/boss-login/operator.sock")
 SCAN_SECONDS = 180
+_QR_TOP_LUT = bytes([1] * 128 + [0] * 128)
+_QR_BOT_LUT = bytes([2] * 128 + [0] * 128)
+_QR_BLOCKS = str.maketrans("\x00\x01\x02\x03", " ▀▄█")
 MESSAGES = {
     "success": "招聘者登录已确认，会话已保存。",
     "session_only": "已登录但会话未保存，请检查数据卷权限。",
@@ -113,15 +116,19 @@ def render_qr(image, size):
                 "Terminal too small. Use at least 90 columns and 47 lines."
             )
         gray = source.convert("L").resize((side, side), Image.Resampling.BOX)
-    pixels = gray.load()
+    raw = gray.tobytes()
+    top_all = raw.translate(_QR_TOP_LUT)
+    bot_all = raw.translate(_QR_BOT_LUT)
     border = " " * (side + 8)
     rows = [border, border]
-    for y in range(0, side, 2):
-        line = "".join(
-            " ▀▄█"[(pixels[x, y] < 128) + 2 * (pixels[x, y + 1] < 128)]
-            for x in range(side)
-        )
-        rows.append(f"    {line}    ")
+    step = side * 2
+    from_bytes = int.from_bytes
+    for offset in range(0, side * side, step):
+        merged = (
+            from_bytes(top_all[offset : offset + side])
+            | from_bytes(bot_all[offset + side : offset + step])
+        ).to_bytes(side)
+        rows.append(f"    {merged.decode('latin1').translate(_QR_BLOCKS)}    ")
     return "\033[30;107m" + "\n".join(rows + [border, border]) + "\033[0m"
 
 

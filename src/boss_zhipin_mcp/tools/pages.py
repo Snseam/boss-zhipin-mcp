@@ -2,7 +2,7 @@ from urllib.parse import urlsplit
 
 from fastmcp.exceptions import ToolError
 
-from ..browser import session as browser_mod
+from ..browser.urls import is_boss_url
 from ..errors import guarded, problem
 from ..runtime import ToolGroup, browser_action
 
@@ -47,7 +47,7 @@ class PageTools(ToolGroup):
         Returns:
             结构化简历数据
         """
-        if not browser_mod.is_boss_url(profile_url):
+        if not is_boss_url(profile_url):
             raise ToolError("仅允许 BOSS 直聘 HTTPS 地址，请核对个人页面链接。")
         scraper = await self.runtime.get_actions()
         return await scraper.resume.view_candidate(profile_url)
@@ -103,7 +103,7 @@ class PageTools(ToolGroup):
         """只返回 BOSS 页面结构，不返回表单值、正文、HTML 和链接参数。"""
         browser = await self.runtime.get_browser()
         page = browser.page
-        if not browser_mod.is_boss_url(page.url):
+        if not is_boss_url(page.url):
             return problem(
                 "BROWSER_UNAVAILABLE", "请先在 BOSS 招聘者页面核对登录状态。"
             )

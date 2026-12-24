@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -26,54 +27,63 @@ SEARCH_THROTTLE_FILE = os.path.join(SCREENSHOT_DIR, "search_throttle.json")
 EXTRACT_CARDS_JS = """() => {
     const cards = document.querySelectorAll("li.geek-info-card");
     const results = [];
+    const EDU_RE = /本科|硕士|博士|大专|高中/;
+    const STATUS_RE = /离职|在职|到岗/;
+    const SALARY_RE = /[Kk]|面议|薪/;
+    const SPLIT_RE = /\\s{2,}/;
 
     for (let idx = 0; idx < cards.length; idx++) {
         const card = cards[idx];
         const text = card.innerText || "";
         const link = card.querySelector("a[data-contact]");
-        const lines = text.split("\\n").map(l => l.trim()).filter(l => l);
+        const rawLines = text.split("\\n");
+        const lines = [];
+        for (let i = 0; i < rawLines.length; i++) {
+            const trimmed = rawLines[i].trim();
+            if (trimmed) lines.push(trimmed);
+        }
 
         const name = lines[0] || "未知";
 
         let age = "", experience = "", education = "", jobStatus = "", salary = "";
-        for (const line of lines) {
-            const parts = line.split(/\\s{2,}/);
-            if (parts.length >= 3) {
-                for (const part of parts) {
-                    if (part.includes("岁")) age = part;
-                    else if (part.includes("年")) experience = part;
-                    else if (["本科", "硕士", "博士", "大专", "高中"].some(e => part.includes(e))) education = part;
-                    else if (part.includes("离职") || part.includes("在职") || part.includes("到岗")) jobStatus = part;
-                    else if (part.includes("K") || part.includes("k") || part.includes("面议") || part.includes("薪")) salary = part;
+        let expectCity = "", fallbackCity = "", company = "", title = "", school = "", major = "";
+        let parsedSummary = false;
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (!parsedSummary) {
+                const parts = line.split(SPLIT_RE);
+                if (parts.length >= 3) {
+                    for (let j = 0; j < parts.length; j++) {
+                        const part = parts[j];
+                        if (part.includes("岁")) age = part;
+                        else if (part.includes("年")) experience = part;
+                        else if (EDU_RE.test(part)) education = part;
+                        else if (STATUS_RE.test(part)) jobStatus = part;
+                        else if (SALARY_RE.test(part)) salary = part;
+                    }
+                    if (age || experience) parsedSummary = true;
                 }
-                if (age || experience) break;
+            }
+            if (!expectCity && line === "期望城市" && lines[i + 1]) {
+                expectCity = lines[i + 1];
+            } else if (!fallbackCity && line === "期望" && lines[i + 1]) {
+                fallbackCity = lines[i + 1];
+            } else if (!company && !title && line === "职位") {
+                company = lines[i + 1] || "";
+                title = lines[i + 2] || "";
+            } else if (!school && !major && line === "院校") {
+                school = lines[i + 1] || "";
+                major = lines[i + 2] || "";
             }
         }
+        if (!expectCity) expectCity = fallbackCity;
 
         const skillEls = card.querySelectorAll(".rcd-tags span, .tag-item, [class*='tag']");
-        const skills = Array.from(skillEls).map(el => el.innerText.trim()).filter(s => s.length > 0 && s.length < 20);
-
-        let expectCity = "";
-        const cityIdx = lines.findIndex(l => l === "期望城市");
-        if (cityIdx >= 0 && lines[cityIdx + 1]) expectCity = lines[cityIdx + 1];
-        // Also check "期望" line
-        if (!expectCity) {
-            const expIdx = lines.findIndex(l => l === "期望");
-            if (expIdx >= 0 && lines[expIdx + 1]) expectCity = lines[expIdx + 1];
-        }
-
-        let company = "", title = "";
-        const posIdx = lines.findIndex(l => l === "职位");
-        if (posIdx >= 0) {
-            company = lines[posIdx + 1] || "";
-            title = lines[posIdx + 2] || "";
-        }
-
-        let school = "", major = "";
-        const eduIdx = lines.findIndex(l => l === "院校");
-        if (eduIdx >= 0) {
-            school = lines[eduIdx + 1] || "";
-            major = lines[eduIdx + 2] || "";
+        const skills = [];
+        for (let i = 0; i < skillEls.length && skills.length < 8; i++) {
+            const s = (skillEls[i].textContent || "").trim();
+            if (s.length > 0 && s.length < 20) skills.push(s);
         }
 
         const expectId = link ? link.getAttribute("data-expect") : "";
@@ -82,7 +92,7 @@ EXTRACT_CARDS_JS = """() => {
 
         results.push({
             index: idx, name, age, experience, education, jobStatus, salary,
-            skills: skills.slice(0, 8),
+            skills,
             expectCity, company, title, school, major,
             expectId, lid, jid,
             fullText: text.slice(0, 500)
@@ -125,14 +135,25 @@ class CandidateSearch(RecruiterPage):
         self._last_search_ts = 0.0
         self._daily_search_date = ""
         self._daily_search_count = 0
+        self._throttle_stamp = None
+
+    def _throttle_file_stamp(self):
+        if not self._throttle_file:
+            return None
+        try:
+            info = os.stat(self._throttle_file)
+        except FileNotFoundError:
+            return None
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
 
     def _load_throttle_state(self) -> tuple[str, int, float]:
         """Load today's search count and last search timestamp."""
         today = date.today().isoformat()
         count = self._daily_search_count if self._daily_search_date == today else 0
         last_ts = self._last_search_ts
+        stamp = self._throttle_file_stamp()
 
-        if self._throttle_file and os.path.exists(self._throttle_file):
+        if stamp is not None and stamp != self._throttle_stamp:
             try:
                 with open(self._throttle_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
@@ -144,7 +165,9 @@ class CandidateSearch(RecruiterPage):
                 else:
                     raise TypeError("Invalid counter")
             except (OSError, ValueError, TypeError, OverflowError) as exc:
+                self._throttle_stamp = None
                 raise OSError("搜索计数不可用，请检查文件和目录权限。") from exc
+            self._throttle_stamp = stamp
 
         self._daily_search_date = today
         self._daily_search_count = count
@@ -160,13 +183,19 @@ class CandidateSearch(RecruiterPage):
             return
         parent = os.path.dirname(os.path.abspath(self._throttle_file))
         os.makedirs(parent, mode=0o700, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=parent) as folder:
-            temp = os.path.join(folder, "counter.json")
-            with open(temp, "w", encoding="utf-8") as stream:
+        fd, temp = tempfile.mkstemp(prefix=".counter-", suffix=".tmp", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 json.dump(
                     {"date": today, "count": count, "last_search_ts": last_ts}, stream
                 )
             os.replace(temp, self._throttle_file)
+            self._throttle_stamp = self._throttle_file_stamp()
+        except OSError:
+            self._throttle_stamp = None
+            with contextlib.suppress(OSError):
+                os.unlink(temp)
+            raise
 
     def _check_daily_search_limit(self) -> dict | None:
         """Return an error dict if today's search quota is exhausted."""
@@ -327,11 +356,11 @@ class CandidateSearch(RecruiterPage):
     @staticmethod
     async def _capture_details(response, records):
         url = response.url
-        if not is_boss_url(url) or not (
+        if not (
             "geeks.json" in url
             or "searchGeek" in url
             or ("zpgeek" in url and "search" in url)
-        ):
+        ) or not is_boss_url(url):
             return
         try:
             data = await response.json()

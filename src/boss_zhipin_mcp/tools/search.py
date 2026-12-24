@@ -1,11 +1,28 @@
 from fastmcp.exceptions import ToolError
-from playwright.async_api import Error as PlaywrightError
 
 from ..errors import _failure, guarded
-from ..runtime import ToolGroup, browser_action
+from ..runtime import ToolGroup, browser_action, playwright_error
 from ..storage import candidates as candidate_db_mod
 from .local_reads import Detail, PositiveCount, compact
 from .pages import checked_view
+
+
+def _store_and_format(db, all_candidates, keyword, detail):
+    new_candidates = db.add_candidates(all_candidates, keyword)
+    if detail == "full":
+        rows = new_candidates
+    else:
+        rows = [compact(db.get(row["expectId"]) or row) for row in new_candidates]
+    return new_candidates, db.total, rows
+
+
+def _total_and_rows(db, rows, detail):
+    formatted = (
+        rows
+        if detail == "full"
+        else [compact(db.get(row["expectId"]) or row) for row in rows]
+    )
+    return db.total, formatted
 
 
 class SearchTools(ToolGroup):
@@ -53,8 +70,8 @@ class SearchTools(ToolGroup):
         if stop:
             return [{**stop, **notice}]
         db = self.runtime.db
-        new_candidates = await db.run(
-            db.add_candidates, all_candidates, keyword.strip()
+        new_candidates, total, rows = await db.run(
+            _store_and_format, db, all_candidates, keyword.strip(), detail
         )
 
         stats = {
@@ -62,10 +79,10 @@ class SearchTools(ToolGroup):
             "total_fetched": len(all_candidates),
             "new": len(new_candidates),
             "duplicates": len(all_candidates) - len(new_candidates),
-            "cumulative_seen": await self.runtime.db.run(lambda: self.runtime.db.total),
+            "cumulative_seen": total,
             **notice,
         }
-        return [stats] + await self._search_rows(new_candidates, detail)
+        return [stats] + rows
 
     def _stop_required(self, result):
         return (
@@ -79,7 +96,7 @@ class SearchTools(ToolGroup):
         scraper = await self.runtime.get_actions()
         try:
             raw = await scraper.search.search_candidates(keyword, count=count)
-        except (PlaywrightError, RuntimeError, TimeoutError):
+        except (*playwright_error(), RuntimeError, TimeoutError):
             raw = [
                 {"error": "search_failed", "message": "搜索失败，请检查浏览器状态。"}
             ]
@@ -97,7 +114,7 @@ class SearchTools(ToolGroup):
         try:
             scraper = await self.runtime.get_actions()
             browser = await self.runtime.get_browser()
-        except (PlaywrightError, RuntimeError, OSError) as exc:
+        except (*playwright_error(), RuntimeError, OSError) as exc:
             return _failure("boss_multi_search", exc)
         return await self._view_rows(scraper, browser, rows, stats)
 
@@ -108,7 +125,7 @@ class SearchTools(ToolGroup):
                     self.runtime.db, scraper, row.get("index"), row["expectId"]
                 )
             except (
-                PlaywrightError,
+                *playwright_error(),
                 RuntimeError,
                 candidate_db_mod.DatabaseChanged,
                 OSError,
@@ -121,7 +138,7 @@ class SearchTools(ToolGroup):
                     return result
                 try:
                     verify = await browser.check_and_screenshot_verification()
-                except (PlaywrightError, RuntimeError, OSError) as exc:
+                except (*playwright_error(), RuntimeError, OSError) as exc:
                     return _failure("boss_multi_search", exc)
                 if verify:
                     return verify
@@ -134,7 +151,7 @@ class SearchTools(ToolGroup):
     async def _batch_search_keyword(self, keyword, count):
         try:
             raw, stop = await self._search_keyword(keyword, count)
-        except (PlaywrightError, RuntimeError, OSError) as exc:
+        except (*playwright_error(), RuntimeError, OSError) as exc:
             return [], [], _failure("boss_multi_search", exc)
         if stop:
             return [], [], stop
@@ -214,7 +231,10 @@ class SearchTools(ToolGroup):
                         + await self._search_rows(all_new_candidates, detail)
                     )
 
-        current_total = await self.runtime.db.run(lambda: self.runtime.db.total)
+        db = self.runtime.db
+        current_total, rows = await db.run(
+            _total_and_rows, db, all_new_candidates, detail
+        )
         summary = {
             **filters,
             "_stats": True,
@@ -232,8 +252,4 @@ class SearchTools(ToolGroup):
                 s.get("view_failed", 0) for s in per_keyword_stats
             )
 
-        return (
-            [summary]
-            + per_keyword_stats
-            + await self._search_rows(all_new_candidates, detail)
-        )
+        return [summary] + per_keyword_stats + rows
