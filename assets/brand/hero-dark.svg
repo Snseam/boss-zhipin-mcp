@@ -1,32 +1,109 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="520" viewBox="0 0 1600 520" role="img" aria-labelledby="title desc">
-<title id="title">BOSS 直聘 MCP + Skill · 非官方招聘者工具</title>
-<desc id="desc">本地演示：上次之后，演示甲进入入围名单，演示丙是新增候选人。</desc>
-<defs>
-  <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2" fill="#254051"/></pattern>
-  <linearGradient id="wash"><stop stop-color="#0A1825"/><stop offset="1" stop-color="#193B45"/></linearGradient>
-</defs>
-<rect y="-150" width="1600" height="820" fill="#0A1825"/>
-<rect width="1600" height="520" fill="url(#wash)"/>
-<path d="M880 0H1600V520H730Z" fill="url(#dots)"/>
-<g fill="#F2F8FC" font-family="Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
-  <g transform="translate(74 72) scale(.82)"><rect width="80" height="80" rx="23" fill="#0D887E"/><path d="M17 27 Q17 19 26 19 H54 Q63 19 63 27 V49 Q63 57 54 57 H37 L23 66 V57 Q17 55 17 49 Z" fill="#ECFFFA"/><path d="M30 37 L38 45 L52 30" stroke="#0D887E" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
-  <text x="162" y="119" font-size="38" font-weight="700">BOSS 直聘 MCP + Skill</text>
-  <text x="72" y="248" font-size="63" font-weight="700">上次之后，</text>
-  <text x="72" y="328" font-size="63" font-weight="700" fill="#65EDCD">谁有了新进展？</text>
-  <text x="76" y="414" font-size="30" fill="#AEC2D4">在 Claude Code 和 Codex 里查招聘进度</text>
-  <g transform="translate(835 61)">
-    <rect x="9" y="13" width="678" height="396" rx="28" fill="#062239" opacity=".07"/>
-    <rect width="678" height="396" rx="28" fill="#122B3B" stroke="#254051" stroke-width="2"/>
-    <circle cx="46" cy="48" r="7" fill="#65EDCD"/>
-    <text x="69" y="58" font-size="26" font-weight="600">本地演示</text>
-    <text x="637" y="57" text-anchor="end" fill="#AEC2D4" font-size="24">虚构数据 · 只读</text>
-    <path d="M0 91H678" stroke="#254051" stroke-width="2"/>
-    <rect x="232" y="124" width="408" height="65" rx="23" fill="#1C4151"/>
-    <text x="436" y="166" text-anchor="middle" font-size="28">只看上次以来的变化。</text>
-    <text x="41" y="253" font-size="28" fill="#BCA6FF" font-weight="700">更新</text>
-    <text x="137" y="253" font-size="29">演示甲</text><text x="266" y="253" font-size="29" fill="#AEC2D4">进入入围名单</text>
-    <path d="M41 286H635" stroke="#254051" stroke-width="2"/>
-    <text x="41" y="345" font-size="28" fill="#65EDCD" font-weight="700">新增</text>
-    <text x="137" y="345" font-size="29">演示丙</text><text x="266" y="345" font-size="29" fill="#AEC2D4">等待查看</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="490" viewBox="0 0 1500 490" role="img" aria-labelledby="title desc">
+  <title id="title">BOSS 直聘 MCP + Skill</title>
+  <desc id="desc">招聘者工具。远山前的候选人档案夹、放大镜与一枚确认标记。</desc>
+  <defs>
+    <clipPath id="edges"><rect width="1500" height="490" rx="32"/></clipPath>
+    <linearGradient id="sky" x1="0" x2="1" y1="0.8" y2="0.3"><stop stop-color="#0a2233"/><stop offset=".37" stop-color="#0a2233"/><stop offset="1" stop-color="#19485a"/></linearGradient>
+    <linearGradient id="sleeve" x1="0" y1="0" x2=".5" y2="1"><stop stop-color="#65ebc2"/><stop offset="1" stop-color="#15b59c"/></linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d5f9ee"/></linearGradient>
+    <pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(25)"><circle cx="2" cy="2" r="1.8" fill="#75bdc0"/></pattern>
+  </defs>
+  <g clip-path="url(#edges)">
+    <rect width="1500" height="490" fill="url(#sky)"/>
+    <path d="M1390 65 A77 77 0 1 0 1445 154 A75 75 0 0 1 1390 65" fill="#ffe0a0"/>
+    <path d="M1484 174H1376q-11 0-7-9q6-10 20-9q14-33 49-19q24-6 34 16h12q18 12 0 21ZM920 136H807q-15-3-4-13l15-2q22-27 43-9q33-14 52 8q27 4 7 16Z" fill="#386077" opacity=".87"/>
+    <path fill="#316775" d="M500 490Q680 413 825 389T1080 295L1200 317Q1350 273 1420 228L1500 197V490Z"/>
+    <path fill="#1d5760" d="M0 449Q140 403 350 459T786 394Q917 304 983 366T1194 398Q1330 380 1500 275V490H0Z"/>
+    <path fill="#0f3444" d="M0 422C254 445 297 528 628 457S942 338 1190 419S1397 357 1500 370V490H0Z"/>
+    <path fill="url(#dots)" d="M0 423Q205 440 280 490H0ZM1368 490Q1392 393 1500 373V490Z"/>
+    <path d="M0 0V-34M-1-2Q-4-32-28-37Q-28-12-1-2M0-14Q4-47 27-52Q31-30 0-14M0-30Q-19-46-7-68Q6-55 0-30" stroke="#146265" stroke-width="3" fill="#146265" transform="translate(1395 450) scale(1.62)"/><path d="M0 0V-34M-1-2Q-4-32-28-37Q-28-12-1-2M0-14Q4-47 27-52Q31-30 0-14M0-30Q-19-46-7-68Q6-55 0-30" stroke="#0f3444" stroke-width="3" fill="#0f3444" transform="translate(1436 472) scale(2.41)"/><path d="M0 0V-34M-1-2Q-4-32-28-37Q-28-12-1-2M0-14Q4-47 27-52Q31-30 0-14M0-30Q-19-46-7-68Q6-55 0-30" stroke="#146265" stroke-width="3" fill="#146265" transform="translate(862 449) scale(1.25)"/><path d="M0 0V-34M-1-2Q-4-32-28-37Q-28-12-1-2M0-14Q4-47 27-52Q31-30 0-14M0-30Q-19-46-7-68Q6-55 0-30" stroke="#0f3444" stroke-width="3" fill="#0f3444" transform="translate(812 482) scale(0.85)"/>
+    <path d="M655 387C745 395 871 303 863 220C857 145 758 151 785 208C815 274 948 186 974 87" fill="none" stroke="#92c8c6" stroke-width="4" stroke-linecap="round" stroke-dasharray="3 14"/>
+    <path d="M0-24Q2-3 21 0Q2 3 0 24Q-2 3-21 0Q-2-3 0-24Z" transform="translate(845 84) scale(0.71)" fill="#ffe195"/><path d="M0-24Q2-3 21 0Q2 3 0 24Q-2 3-21 0Q-2-3 0-24Z" transform="translate(1394 198) scale(1.00)" fill="#ffe195"/><path d="M0-24Q2-3 21 0Q2 3 0 24Q-2 3-21 0Q-2-3 0-24Z" transform="translate(1350 236) scale(0.38)" fill="#386077"/><path d="M0-24Q2-3 21 0Q2 3 0 24Q-2 3-21 0Q-2-3 0-24Z" transform="translate(892 321) scale(0.42)" fill="#b3ece8"/><path d="M0-24Q2-3 21 0Q2 3 0 24Q-2 3-21 0Q-2-3 0-24Z" transform="translate(1296 58) scale(0.58)" fill="#b3ece8"/><path d="M0-24Q2-3 21 0Q2 3 0 24Q-2 3-21 0Q-2-3 0-24Z" transform="translate(798 270) scale(0.50)" fill="#63e7cd"/><circle cx="120" cy="55" r="2" fill="#b3ece8"/><circle cx="601" cy="80" r="3" fill="#b3ece8"/><circle cx="1132" cy="32" r="2" fill="#b3ece8"/><circle cx="768" cy="137" r="2" fill="#b3ece8"/><circle cx="909" cy="41" r="3" fill="#b3ece8"/><circle cx="1250" cy="40" r="3" fill="#b3ece8"/><circle cx="475" cy="37" r="2" fill="#b3ece8"/><circle cx="1460" cy="80" r="4" fill="#b3ece8"/><circle cx="843" cy="300" r="2" fill="#b3ece8"/><circle cx="1372" cy="182" r="2" fill="#b3ece8"/><circle cx="81" cy="210" r="2" fill="#b3ece8"/><circle cx="688" cy="416" r="4" fill="#b3ece8"/><circle cx="807" cy="381" r="2" fill="#b3ece8"/><circle cx="641" cy="124" r="2" fill="#b3ece8"/><circle cx="1430" cy="270" r="3" fill="#b3ece8"/><circle cx="1026" cy="102" r="3" fill="#b3ece8"/><circle cx="1381" cy="39" r="2" fill="#b3ece8"/>
+    <g transform="translate(921 73) rotate(-12)" stroke="#103447" stroke-width="4" stroke-linejoin="round">
+      <path d="M0 0L105-22L59 44L45 19Z" fill="#b3ece8"/>
+      <path d="M45 19L105-22L34 13L26 40Z" fill="#66d7b8"/>
+    </g>
+    <ellipse cx="1123" cy="441" rx="251" ry="21" fill="#092c38" opacity=".22"/>
+    <g stroke="#103447" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M900 194Q899 168 927 168H1015L1051 198H1324Q1351 198 1346 223L1323 408Q1320 432 1298 432H959Q934 432 930 409Z" fill="#087972"/>
+      <g transform="translate(907 134) rotate(-10)">
+      <rect width="289" height="258" rx="23" y="7" fill="#103447"/>
+      <rect width="289" height="258" rx="23" fill="#f6a77d"/>
+      <g transform="translate(70 74)"><g stroke-width="3" stroke="#103447" stroke-linejoin="round" stroke-linecap="round">
+        <circle r="49" fill="#ffd09b"/>
+        <path d="M-37 31Q-36 16-13 13H13Q35 16 37 31A48 48 0 0 1-37 31Z" fill="#dd593e"/>
+        <path d="M-9 3V16Q0 27 9 16V3" fill="#f6a478"/>
+        <path d="M-21-14V-6Q-32-8-26 2L-20 4Q-17 17 0 17Q17 17 20 4L26 2Q32-9 21-6V-16Q6-39-21-14" fill="#ffdbad"/>
+        <path d="M-25-6C-29-40 10-50 24-21Q37-4 23 20L12 12V-9Q-1-11-9-23Q-10-11-25-6Z" fill="#123346"/>
+        <path d="M-8-3v3M8-3v3M-4 7q4 4 8 0" fill="none"/>
+      </g></g>
+      <path d="M143 54h106" stroke="#123646" stroke-width="14"/>
+      <path d="M143 82h72M33 155H239M33 184H183" stroke="#779c9d" stroke-width="10"/>
+      <path d="M143 108h39" stroke="#12ac93" stroke-width="10"/>
+    </g>
+      <g transform="translate(1114 87) rotate(13)">
+      <rect width="289" height="258" rx="23" y="7" fill="#103447"/>
+      <rect width="289" height="258" rx="23" fill="#96cfca"/>
+      <g transform="translate(70 74)"><g stroke-width="3" stroke="#103447" stroke-linejoin="round" stroke-linecap="round">
+        <circle r="49" fill="#a0dacf"/>
+        <path d="M-37 31Q-36 16-13 13H13Q35 16 37 31A48 48 0 0 1-37 31Z" fill="#4087bc"/>
+        <path d="M-9 3V16Q0 27 9 16V3" fill="#f6a478"/>
+        <path d="M-21-14V-6Q-32-8-26 2L-20 4Q-17 17 0 17Q17 17 20 4L26 2Q32-9 21-6V-16Q6-39-21-14" fill="#ffdbad"/>
+        <path d="M-26-5Q-32-14-26-19Q-28-29-17-30Q-13-43 0-35Q9-42 15-33Q29-36 28-23Q36-13 23-2L20-13Q5-8-5-15Q-13-7-26-5Z" fill="#123346"/>
+        <path d="M-8-3v3M8-3v3M-4 7q4 4 8 0" fill="none"/>
+      </g></g>
+      <path d="M143 54h106" stroke="#123646" stroke-width="14"/>
+      <path d="M143 82h72M33 155H239M33 184H183" stroke="#779c9d" stroke-width="10"/>
+      <path d="M143 108h39" stroke="#12ac93" stroke-width="10"/>
+    </g>
+      <g transform="translate(1013 100) rotate(-3)">
+      <rect width="289" height="258" rx="23" y="7" fill="#103447"/>
+      <rect width="289" height="258" rx="23" fill="#fffdf3"/>
+      <g transform="translate(70 74)"><g stroke-width="3" stroke="#103447" stroke-linejoin="round" stroke-linecap="round">
+        <circle r="49" fill="#fbba8d"/>
+        <path d="M-37 31Q-36 16-13 13H13Q35 16 37 31A48 48 0 0 1-37 31Z" fill="#008878"/>
+        <path d="M-9 3V16Q0 27 9 16V3" fill="#f6a478"/>
+        <path d="M-21-14V-6Q-32-8-26 2L-20 4Q-17 17 0 17Q17 17 20 4L26 2Q32-9 21-6V-16Q6-39-21-14" fill="#ffdbad"/>
+        <path d="M-26-4Q-32-24-15-28Q-4-38 11-33L27-37Q30-26 19-22Q32-20 24-4L18-8L15-18Q0-8-18-13L-21-4Z" fill="#123346"/>
+        <path d="M-8-3v3M8-3v3M-4 7q4 4 8 0" fill="none"/>
+      </g></g>
+      <path d="M143 54h106" stroke="#123646" stroke-width="14"/>
+      <path d="M143 82h72M33 155H239M33 184H183" stroke="#779c9d" stroke-width="10"/>
+      <path d="M143 108h39" stroke="#12ac93" stroke-width="10"/>
+    </g>
+      <path d="M869 281Q863 254 892 254H1051Q1064 254 1074 243L1093 226Q1102 217 1118 217H1305Q1330 217 1334 242L1369 416Q1373 443 1343 443H937Q914 443 908 420Z" fill="#103447"/>
+      <path d="M861 272Q855 245 884 245H1043Q1056 245 1066 234L1085 217Q1094 208 1110 208H1297Q1322 208 1326 233L1361 407Q1365 434 1335 434H929Q906 434 900 411Z" fill="url(#sleeve)"/>
+      <path d="M883 257H1045Q1062 257 1077 242L1094 225Q1099 220 1110 220H1298" stroke="#b7ffe3" stroke-width="5" fill="none"/>
+      <g transform="translate(988 334) rotate(-1) skewX(10)">
+        <rect x="-51" y="-38" width="102" height="76" rx="20" fill="#f6fff1" stroke-width="5"/>
+        <path d="M-23-4L-5 14L25-16" stroke="#087b71" stroke-width="10" fill="none"/>
+      </g>
+      <path d="M948 405H1110M1133 405H1158" stroke="#137d74" stroke-width="5"/>
+      <g transform="translate(1266 293) rotate(-7)">
+        <circle cx="-10" cy="11" r="112" fill="#06413d" opacity=".18" stroke="none"/>
+        <path d="M63 73L102 112L119 95L79 55Z" fill="#fff6cf"/>
+        <path d="M97 96L163 162" stroke-width="45"/>
+        <path d="M97 95L161 159" stroke-width="32" stroke="#ffb476"/>
+        <path d="M106 96L156 146" stroke-width="6" stroke="#ffdfb5"/>
+        <circle r="107" fill="#ffd17e"/>
+        <circle r="89" fill="url(#shine)"/>
+        <g transform="translate(2 6) scale(1.27)"><g stroke-width="3" stroke="#103447" stroke-linejoin="round" stroke-linecap="round">
+        <circle r="49" fill="#ffd09b"/>
+        <path d="M-37 31Q-36 16-13 13H13Q35 16 37 31A48 48 0 0 1-37 31Z" fill="#dd593e"/>
+        <path d="M-9 3V16Q0 27 9 16V3" fill="#f6a478"/>
+        <path d="M-21-14V-6Q-32-8-26 2L-20 4Q-17 17 0 17Q17 17 20 4L26 2Q32-9 21-6V-16Q6-39-21-14" fill="#ffdbad"/>
+        <path d="M-25-6C-29-40 10-50 24-21Q37-4 23 20L12 12V-9Q-1-11-9-23Q-10-11-25-6Z" fill="#123346"/>
+        <path d="M-8-3v3M8-3v3M-4 7q4 4 8 0" fill="none"/>
+      </g></g>
+        <path d="M-71-15Q-66-46-37-61M62 43L49 56" stroke-width="10" stroke="#fff" fill="none"/>
+      </g>
+    </g>
+    <g fill="#f4fcf9" font-family="'Avenir Next', 'Segoe UI', Arial, sans-serif" font-weight="800">
+      <text x="94" y="213" font-size="138" letter-spacing="-5">BOSS</text>
+      <text x="482" y="204" font-size="113" font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-weight="700" stroke="#f4fcf9" stroke-width="2">直聘</text>
+      <text x="96" y="341" font-size="120" fill="#63e7cd" letter-spacing="-5">MCP</text>
+      <path d="M408 296h54m-27-27v54" stroke="#ffac72" stroke-width="18" stroke-linecap="round"/>
+      <text x="492" y="341" font-size="115" fill="#63e7cd" letter-spacing="-5">Skill</text>
+    </g>
   </g>
-</g></svg>
+</svg>

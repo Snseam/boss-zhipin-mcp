@@ -1,110 +1,153 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
-  <img src="assets/brand/hero-light.svg" alt="上次之后，谁有了新进展？虚构数据示例：演示甲已入围，演示丙为新增。" width="100%">
-</picture>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
+    <img src="assets/brand/hero-light.svg" alt="BOSS 直聘 MCP Server 与招聘者 Skill" width="100%">
+  </picture>
+</h1>
 
-# BOSS 直聘 MCP Server 与招聘者 Skill
+<p align="center">
+  <strong>在 Claude Code 或 Codex 里跟进招聘</strong><br>
+  查本地进度，核对人选，起草面谈邀请。
+</p>
 
-在 Claude Code、Codex 等 AI 客户端里查询本地招聘进度，核对候选人变化，起草跟进消息。**非官方项目，仅面向招聘者。**
+<p align="center">
+  <a href="#无账号演示"><img src="assets/brand/try-demo.png" width="138" alt="试用 Demo"></a>&nbsp;&nbsp;
+  <a href="#接入正式服务"><img src="assets/brand/connect.png" width="138" alt="接入客户端"></a>
+</p>
 
-**[体验无账号 Demo](#无账号演示)** · **[接入正式服务](#接入正式服务)** · [客户端配置](docs/mcp-clients.md) · [17 个工具](docs/tools.md)
-
-v3.1.0.dev0 开发版 · Python 3.12+ · [跨平台 CI](.github/workflows/ci.yml) · [MIT](LICENSE)
+<p align="center">
+  <a href="docs/mcp-clients.md">客户端配置</a> · <a href="#招聘者-skill">招聘者 Skill</a> · <a href="docs/tools.md">17 个工具</a> · <a href="docs/troubleshooting.md">排障</a>
+</p>
 
 ## 无账号演示
 
-先检出当前分支或解压完整仓库，进入含 `install.py` 的根目录。没有 uv 时需本机提供 Python 3.12+、venv 和 pip。终端 Demo 无需 BOSS 账号、浏览器或模型密钥，首次安装可能联网下载 Python 和依赖。
+**用 3 位虚构候选人试一次。** 无需 BOSS 直聘账号、浏览器或模型密钥。演示只有两个只读工具，不读取正式库，退出后重置。
+
+进入仓库根目录，运行以下命令。首次安装可能联网下载依赖。
+
+```bash
+python3 install.py --demo
+```
+
+<details>
+<summary>按客户端生成配置 · Windows 与 uv 安装方式</summary>
+
+**Claude Code** · macOS / Linux
 
 ```bash
 python3 install.py --demo --client claude-code
 ```
 
-Codex 用户将 `claude-code` 换成 `codex`。Windows 用 `py -3` 替代 `python3`。有 uv 但没有 Python 时，运行 `uv run --no-project --python 3.12 install.py --demo --client codex`。
+**Codex** · macOS / Linux
 
-**看到 3 位虚构候选人、其中 2 位待查看，就说明演示可用。** 若想从客户端提问，把输出片段合并到对应设置，保留原有配置。只启用 `boss-recruiter-demo`，重启客户端后试试：
+```bash
+python3 install.py --demo --client codex
+```
 
-> **你**　上次演示基准之后，谁的状态变了？谁是新来的？
+**Windows** · 以下以 Claude Code 为例，Codex 用户将 `claude-code` 换成 `codex`。
+
+```powershell
+py -3 install.py --demo --client claude-code
+```
+
+**已安装 uv，但没有 Python**
+
+```bash
+uv run --no-project --python 3.12 install.py --demo --client codex
+```
+
+没有 uv 时，需要本机提供 Python 3.12+、venv 和 pip。
+
+</details>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="assets/demos/walkthrough.gif">
+    <img src="assets/demos/terminal.png" width="600" alt="终端输出节选：演示甲已入围，演示乙和演示丙待查看，其中演示丙是新增人选。">
+  </picture>
+  <br>
+  <sub>虚构数据 · 根据 <a href="src/boss_zhipin_mcp/demo.py">Demo</a> 实际输出制作的回放 · <a href="assets/demos/terminal.png">查看静态图</a></sub>
+</p>
+
+看到 **1 人入围、2 人待查看**，说明终端演示成功。想在对话里试用？按[客户端指南](docs/mcp-clients.md)合并对应配置片段，重启客户端，在两个招聘服务中只启用 `boss-recruiter-demo`。
+
+> **你**　和演示基准相比，谁入围了？谁是新来的？
 >
-> **示例回答**　演示甲进入入围名单。演示丙是新增候选人，尚未查看。没有打开浏览器，也没有发送消息。
-
-演示只提供进度和查询两个只读工具。数据在临时目录中，重启后重置。上方为虚构对话示意，下方为终端运行结果。
+> **示例回答**　演示甲已入围。新来的是演示丙，还没查看。
 
 <details>
-<summary>查看终端演示和可核对的输出</summary>
+<summary>如何核对结果，或在终端再次演示？</summary>
 
-![终端演示：3 位候选人、1 位新增、1 次更新](assets/demos/terminal.png)
+`boss_pipeline_status()` 应返回 `demo=true`。查询演示变化时，把 `demo_baseline` 作为 `boss_query_db` 的 `since` 参数。`cursor` 表示当前时点，用它查询会得到零条变化。
 
-安装后可再次运行 `.venv/bin/python demo.py`，Windows 使用 `.venv\Scripts\python.exe demo.py`。
-
-| 你可以这样问                       | 可以核对的结果                                                            |
-| ---------------------------------- | ------------------------------------------------------------------------- |
-| 只查演示服务的招聘进度。           | `demo=true`，共 3 人，2 人待查看，1 人入围。                              |
-| 哪些人还没查看？只列名字。         | 演示乙、演示丙。                                                          |
-| 从演示基准开始，哪些人发生了变化？ | 演示甲更新为入围，演示丙新增。使用 `demo_baseline`，不是当前的 `cursor`。 |
-| 给演示甲写一句面谈邀请，不要发送。 | 客户端起草一条消息，未联系任何人。                                        |
+再次运行终端演示：`.venv/bin/python demo.py`。Windows 使用 `.venv\Scripts\python.exe demo.py`。
 
 </details>
 
 ## 接入正式服务
 
 > [!IMPORTANT]
-> 正式服务使用本地真实数据，不会因为本地部署就获得平台许可。访问平台前请确认使用许可和个人信息处理权限。工具结果可能进入客户端所用模型的上下文。建议先停用演示连接，避免选错库。
+> 本项目是非官方的 BOSS 直聘招聘者工具。使用真实数据前，请确认平台许可和个人信息处理权限，保留客户端审批。即使数据保存在本机，工具返回的姓名、编号和简历内容仍可能进入模型上下文。
 
-安装器只打印配置，**不会替你改写客户端设置或授权**。按客户端选择一项：
+**先停用演示连接，再选择客户端。** 正式安装会准备浏览器和二维码依赖并执行自检，只输出配置片段，不会改写客户端设置或替你授权。若发现旧库，首次启动前请先备份。
 
 <details>
-<summary><strong>Claude Code</strong> · 项目配置和 Skill</summary>
+<summary><strong>Claude Code</strong>　项目级配置</summary>
 
 ```bash
 python3 install.py --client claude-code
 ```
 
-将生成的 `boss-recruiter` 条目合并到项目 `.mcp.json`。重启后检查 `/boss-recruiter` 和 MCP 工具列表。
+将 `boss-recruiter` 条目合并到项目 `.mcp.json`，保留原有服务。重启后分别检查 MCP 工具列表与 `/boss-recruiter`。
 
 </details>
 
 <details>
-<summary><strong>Codex</strong> · CLI 和桌面端</summary>
+<summary><strong>Codex</strong>　CLI 与桌面端</summary>
 
 ```bash
 python3 install.py --client codex
 ```
 
-将生成的 TOML 合并到 `~/.codex/config.toml`。在信任的仓库中重启，检查 `$boss-recruiter` 和 MCP 工具列表。
+将生成的 TOML 合并到 `~/.codex/config.toml`。在受信任的仓库中重启客户端，检查 MCP 工具列表与 `$boss-recruiter`。
 
 </details>
 
 <details>
-<summary><strong>Claude Desktop、Cursor、WorkBuddy、VS Code</strong> · 其他客户端</summary>
+<summary><strong>Claude Desktop、Cursor、WorkBuddy、VS Code</strong>　其他配置格式</summary>
 
 ```bash
 python3 install.py
 ```
 
-按[客户端指南](docs/mcp-clients.md)选取所需片段。支持 MCP 不代表支持项目 Skill。
+从输出中选择对应的配置片段。Windows 用 `py -3` 替代 `python3`。具体配置文件位置、超时和传输方式见[多客户端指南](docs/mcp-clients.md)。支持 MCP 不一定支持项目 Skill。
 
 </details>
 
-正式安装使用浏览器和二维码依赖，配置生成前先自检。首次启动前如发现旧库请先备份。原有源码用户的数据位置不变；独立安装和 `BOSS_DATA_DIR` 参见[配置与升级](docs/configuration.md)。
+连接 `boss-recruiter` 后，先试 **「只查本地进度，不打开浏览器，不修改记录。」** 新库返回零人是正常结果，本地查询不会同步平台消息。若旧记录没有出现，请先核对[数据目录与升级说明](docs/configuration.md)。
 
 ## 招聘者 Skill
 
-MCP 提供工具，[Skill](.claude/skills/boss-recruiter/SKILL.md) 帮助 Agent 选择最小必要操作。Claude Code 和 Codex 共用同一份指引。请在客户端保留工具审批。
+MCP 提供工具，[Skill](.claude/skills/boss-recruiter/SKILL.md) 帮助 Agent 判断该读什么、何时停下。Claude Code 和 Codex 共用一份指引，分别保存进度。
 
-| 你想做什么           | Agent 应该怎么做                                           |
-| -------------------- | ---------------------------------------------------------- |
-| 今天处理到哪了？     | 只读本地统计，无需登录，也不会同步平台消息。               |
-| 上次之后有哪些变化？ | 用当前客户端的旧游标查询。每页处理成功后再记住进度。       |
-| 只核对这一个人       | 按确认的编号查摘要，不自动读取简历正文。                   |
-| 帮我写一条面谈邀请   | 默认只起草，不发送。结果不明时先人工核对，禁止补发。       |
-| 清理部分旧记录       | 预览数量，等待二次确认。删除的是完整记录，不只是去重标记。 |
+| 直接这样问               | 应得到的结果                                             |
+| :----------------------- | :------------------------------------------------------- |
+| 上次之后有哪些变化？     | 从已保存的进度查新增与更新。没有旧进度时，先建立基准。   |
+| 只核对这位候选人。       | 按确认的编号读取摘要，不自动展开整份简历。               |
+| 列出入围人选的姓名。     | 先看小页名单。需要报告时再导出，累计入围不等于本轮排名。 |
+| 写一条面谈邀请，先不发。 | 只给草稿。发送结果不明时先人工核查，不自动补发。         |
+| 清理一部分旧记录。       | 先预览数量，等待二次确认。删除的是完整记录，无法撤销。   |
 
-入围报告是**累计名单**，不代表本轮评分。涉及真实页面的操作遇到登录、验证、限流或身份不一致时应停止。
+遇到登录、验证、限流或身份不一致，交还招聘者处理。联系前必须同时核对列表位置和用户已确认的候选人编号。
 
 ## 文档与开发
 
-- [工具、错误码和增量查询](docs/tools.md) · [安装与排障](docs/troubleshooting.md)
-- [数据保护与升级说明](docs/configuration.md) · [岗位示例](examples/search_profile.example.yaml)
-- [源码架构、开发和验证](docs/architecture.md) · [客户端配置](docs/mcp-clients.md)
+**使用**　[客户端配置](docs/mcp-clients.md) · [工具与增量查询](docs/tools.md) · [常见问题](docs/troubleshooting.md)
 
-[MIT 许可](LICENSE) 适用于项目代码和文档，不授予平台接入、商标或个人信息处理权限。
+**配置**　[岗位示例](examples/search_profile.example.yaml) · [数据保护与升级](docs/configuration.md)
+
+**开发**　[架构与测试](docs/architecture.md) · [跨平台 CI](.github/workflows/ci.yml) · [依赖与构建](pyproject.toml)
+
+---
+
+<p align="center"><sub>v3.1.0.dev0 开发版 · Python 3.12+ · <a href="LICENSE">MIT License</a> · <a href="#无账号演示">回到演示 ↑</a></sub></p>
