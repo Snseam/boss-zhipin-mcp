@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates git docker.io docker-compose-v2 openssl
+systemctl enable --now docker
+mkdir /opt/boss-recruiter
+cd /opt/boss-recruiter
+git init -q
+git -c http.followRedirects=false fetch --depth=1 '${repo}' '${commit}'
+test "$(git rev-parse FETCH_HEAD)" = '${commit}'
+git checkout --detach FETCH_HEAD
+bash deploy/vm/bootstrap.sh '${disk}' '${digest}' '${mode}'

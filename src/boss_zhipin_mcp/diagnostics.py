@@ -136,6 +136,21 @@ def _profile(root):
 
 
 def _database(root):
+    if os.getenv("BOSS_STORAGE_BACKEND", "file") == "file":
+        return _file_database(root)
+    try:
+        from .storage.factory import backend_name, configured_store
+
+        name = backend_name()
+        configured_store(root, allow_connector=True)
+        if name != "connector" and not _available("psycopg", "connect"):
+            return _item("error", "请安装 deploy/postgres/requirements.txt。")
+        return _item("ok", "已校验存储配置，未联网或写入数据。", backend=name)
+    except (ImportError, OSError, ValueError):
+        return _item("error", "请检查 BOSS_STORAGE_BACKEND、存储标识和凭据配置。")
+
+
+def _file_database(root):
     path = root / "candidates_db.json"
     if not path.exists():
         if (root / "seen_candidates.json").exists():
@@ -150,10 +165,9 @@ def _database(root):
             )
         return _item("ok", "尚无候选人库，首次写入时创建。", count=0)
     try:
-        from .storage.candidates import validate_database
+        from .storage.candidates import decode_snapshot
 
-        data = json.loads(path.read_bytes())
-        validate_database(data)
+        data = decode_snapshot(path.read_bytes())
     except (ImportError, OSError, ValueError, TypeError, SyntaxError):
         return _item("error", "无法读取候选人库，请检查权限、JSON 格式和备份。")
     if path.with_suffix(".json.tmp").exists() or not os.access(root, os.W_OK):

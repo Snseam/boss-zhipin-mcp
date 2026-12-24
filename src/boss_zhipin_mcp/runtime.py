@@ -12,18 +12,21 @@ from .diagnostics import valid_profile
 from .errors import problem
 from .services import evaluator
 from .storage import candidates
+from .storage.backend import FileStore
+from .storage.factory import open_database
 
 
 class BrowserActions:
-    def __init__(self, browser):
-        self.search = search.CandidateSearch(browser)
+    def __init__(self, browser, *, throttle_file=None):
+        self.search = search.CandidateSearch(browser, throttle_file=throttle_file)
         self.resume = resume.ResumeReader(browser)
         self.contact = contact.CandidateContact(browser)
 
 
 class Runtime:
-    def __init__(self, root):
+    def __init__(self, root, *, cloud_only=False):
         self.root = root
+        self.cloud_only = cloud_only
         self.page_lock = asyncio.Lock()
         self.browser = None
         self.actions = None
@@ -31,10 +34,7 @@ class Runtime:
 
     def load(self):
         self.profile = load_profile(self.root / "search_profile.yaml")
-        self.db = candidates.CandidateDB(
-            str(self.root / "candidates_db.json"),
-            legacy_dedup_path=str(self.root / "seen_candidates.json"),
-        )
+        self.db = open_database(self.root, allow_connector=self.cloud_only)
         self.evaluator = evaluator.CandidateEvaluator()
         self.actions = None
 
@@ -50,6 +50,13 @@ class Runtime:
         self.load()
 
     async def get_browser(self):
+        if self.cloud_only:
+            from .browser.cloud import CloudBrowser
+
+            if not isinstance(self.browser, CloudBrowser) or not self.browser.is_alive:
+                raise ToolError("云端浏览器未连接，请管理员在容器终端扫码登录。")
+            await self.browser.require_authenticated()
+            return self.browser
         if self.browser and self.browser.is_alive:
             return self.browser
         self.actions = None
@@ -69,7 +76,12 @@ class Runtime:
     async def get_actions(self):
         browser = await self.get_browser()
         if self.actions is None:
-            self.actions = BrowserActions(browser)
+            throttle_file = None
+            if self.cloud_only:
+                throttle_file = str(
+                    self.root / "cloud-session" / "search_throttle.json"
+                )
+            self.actions = BrowserActions(browser, throttle_file=throttle_file)
         return self.actions
 
 
@@ -91,6 +103,9 @@ def browser_action(fn):
             return issue
         async with self.runtime.page_lock:
             try:
+                db = self.runtime.db
+                if not isinstance(db.store, FileStore):
+                    await db.run(db.refresh)
                 return await fn(self, *args, **kwargs)
             except PlaywrightError as exc:
                 raise RuntimeError("请核对浏览器状态。") from exc

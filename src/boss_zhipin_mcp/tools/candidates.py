@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from ..errors import guarded, problem
+from ..errors import guarded, problem, storage_failure
 from ..runtime import ToolGroup
 from ..storage import candidates as candidate_db_mod
 
@@ -24,7 +24,9 @@ class CandidateTools(ToolGroup):
         确认后 5 分钟内在同一服务提交相同条件及最新预览的单次 confirmation_token。
         """
         try:
-            return self.runtime.db.cleanup(
+            db = self.runtime.db
+            return await db.run(
+                db.cleanup,
                 expect_ids=expect_ids,
                 status=status,
                 before_date=before_date,
@@ -36,12 +38,11 @@ class CandidateTools(ToolGroup):
             return problem("PREVIEW_INVALID", str(exc), cleared=0)
         except ValueError as exc:
             return problem("INVALID_ARGUMENT", str(exc), cleared=0)
-        except OSError:
-            return problem(
-                "STORAGE_ERROR",
-                "无法读写候选人库，请检查权限和其他写入进程后重新预览。",
-                cleared=0,
-            )
+        except OSError as exc:
+            result = storage_failure(exc)
+            if result["status"] != "unknown":
+                result["cleared"] = 0
+            return result
 
     @guarded
     async def boss_update_candidate(
@@ -82,6 +83,7 @@ class CandidateTools(ToolGroup):
                 "INVALID_ARGUMENT", "没有更新内容，请指定状态、评分、备注或链接。"
             )
 
-        if self.runtime.db.update(expect_id, **fields):
+        db = self.runtime.db
+        if await db.run(db.update, expect_id, **fields):
             return {"status": "success", "expect_id": expect_id, "updated": fields}
         return problem("NOT_FOUND", "未找到候选人，请核对 expect_id。")

@@ -111,7 +111,20 @@ def prepare(*, demo=False):
                 "." if demo else ".[browser,qr]",
             ]
         )
+    install_storage_driver(python, uv, demo=demo)
     return python
+
+
+def install_storage_driver(python, uv, *, demo):
+    if demo or os.getenv("BOSS_STORAGE_BACKEND") not in {"postgres", "supabase"}:
+        return
+    package = ROOT / "deploy/postgres/requirements.txt"
+    command = (
+        [uv, "pip", "install", "--python", str(python)]
+        if uv
+        else [str(python), "-I", "-m", "pip", "install"]
+    )
+    run([*command, "--quiet", "-r", str(package)])
 
 
 def configuration(client, python, demo):
@@ -119,8 +132,16 @@ def configuration(client, python, demo):
     args = [str(ROOT / "demo.py"), "--stdio"] if demo else [str(ROOT / "server.py")]
     command = str(python)
     env = {"NO_PROXY": "localhost,127.0.0.1"}
-    if not demo and "BOSS_DATA_DIR" in os.environ:
-        env["BOSS_DATA_DIR"] = os.environ["BOSS_DATA_DIR"]
+    if not demo:
+        for key in (
+            "BOSS_DATA_DIR",
+            "BOSS_STORAGE_BACKEND",
+            "BOSS_STORE_ID",
+            "BOSS_DATABASE_URL_FILE",
+            "BOSS_DATABASE_CA_FILE",
+        ):
+            if key in os.environ:
+                env[key] = os.environ[key]
     if client == "codex":
         return "\n".join(
             [

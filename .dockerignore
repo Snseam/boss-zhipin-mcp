@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!LICENSE
+!src/boss_zhipin_mcp/**/*.py
+!deploy/docker/serve.py
+!deploy/postgres/requirements.txt

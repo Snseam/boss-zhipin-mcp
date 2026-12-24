@@ -1,0 +1,27 @@
+services:
+  mcp:
+    build:
+      context: .
+      target: local
+      args:
+        BOSS_STORAGE_BACKEND: "${BOSS_STORAGE_BACKEND-file}"
+    environment:
+      BOSS_STORAGE_BACKEND: "${BOSS_STORAGE_BACKEND-file}"
+      BOSS_STORE_ID: "${BOSS_STORE_ID:-}"
+      BOSS_DATABASE_URL_FILE: "${BOSS_DATABASE_URL_FILE:-/data/postgres.url}"
+      BOSS_DATABASE_CA_FILE: "${BOSS_DATABASE_CA_FILE:-}"
+    init: true
+    command: ["--compose"]
+    ports:
+      - "127.0.0.1:8090:8090"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    volumes:
+      - "${BOSS_DOCKER_DATA:-data}:/data"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:

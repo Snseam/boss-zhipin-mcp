@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/mcp-clients.md">客户端配置</a> · <a href="#招聘者-skill">招聘者 Skill</a> · <a href="docs/tools.md">17 个工具</a> · <a href="docs/troubleshooting.md">排障</a>
+  <a href="docs/mcp-clients.md">客户端配置</a> · <a href="#招聘者-skill">招聘者 Skill</a> · <a href="docs/tools.md">17 个工具</a> · <a href="#private-deployment">私有化部署（Experimental）</a> · <a href="docs/troubleshooting.md">排障</a>
 </p>
 
 ## 无账号演示
@@ -149,6 +149,29 @@ MCP 提供工具，[Skill](.claude/skills/boss-recruiter/SKILL.md) 帮助 Agent 
 - 按个人页面联系（`boss_send_greeting`）：核对 `profile_url` 是否指向已确认的候选人，无需列表序号。
 
 遇到登录、验证、限流或身份不一致时，停止操作并交还招聘者处理。
+
+<a name="private-deployment"></a>
+
+## ☁️ 一键私有化部署（Experimental）
+
+> [!WARNING]
+> 私有化部署目前处于实验阶段，建议使用独立测试环境和非生产数据进行体验。
+
+所有服务均由用户自行构建、部署和管理，项目方不提供任何托管服务。原有本地使用方式不变，无需安装 Docker 或配置云服务。
+
+**本机试用**：在仓库根目录运行以下命令，从源码构建并启动 [Docker Compose](compose.yaml) 服务：
+
+```bash
+docker compose up -d --build --wait
+```
+
+默认仅在本机 `http://127.0.0.1:8090/mcp` 提供 4 个只读工具，数据保存在 Docker 卷中。可按需启用[云端浏览器与扫码登录](compose.browser.yaml)、[远程认证与审批](compose.remote.yaml)，或选择 PostgreSQL、Supabase 和本机存储连接器。使用连接器时，候选人数据仍会传到你自己的云端服务处理。
+
+**云端部署**：按平台选用下方配置，在自己的云账号中部署。云资源可能产生费用。
+
+- 云服务器：[阿里云 ROS](deploy/aliyun/ros.yaml) · [腾讯云 Terraform](deploy/tencent/main.tf.json)
+- 从源码构建：[Railway](railway.toml) · [Render](render.yaml)
+- 使用自建镜像：[Sealos](deploy/sealos/template.yaml) · [Zeabur](deploy/zeabur/template.yaml)
 
 ## 文档与开发
 

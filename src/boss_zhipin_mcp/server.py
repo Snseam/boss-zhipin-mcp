@@ -16,16 +16,26 @@ CONTACT = {**PLATFORM, "destructiveHint": True}
 
 
 class RecruiterServer:
-    def __init__(self, root):
-        self.runtime = Runtime(root)
+    def __init__(self, root, *, remote_auth=None, cloud_browser=False):
+        self.runtime = Runtime(root, cloud_only=remote_auth is not None)
         self.mcp = FastMCP(
             "boss-recruiter",
+            auth=remote_auth,
             version=__version__,
             instructions=(
                 "正式招聘库。查进度先用 boss_pipeline_status；查单人用 boss_query_db(expect_id=...)。"
                 "读取增量沿用旧游标。起草不等于发送，联系和删除前等待明确确认。结果未知不得补发。"
             ),
         )
+        if remote_auth is not None:
+            from .remote.access import RemoteAccess
+            from .storage.connector import ROUTE, ConnectorStore
+
+            store = self.runtime.db.store
+            if isinstance(store, ConnectorStore):
+                self.mcp.custom_route(ROUTE, methods=["POST"])(store.handle)
+            self.access = RemoteAccess(self.runtime, cloud_browser=cloud_browser)
+            self.mcp.add_middleware(self.access)
         reads = register_local_reads(self.mcp, lambda: self.runtime.db)
         self.tools = {fn.__name__: fn for fn in reads}
         search = SearchTools(self.runtime)

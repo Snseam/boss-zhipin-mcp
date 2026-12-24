@@ -1,0 +1,18 @@
+services:
+  mcp:
+    command: ["--compose", "--remote"]
+    environment:
+      BOSS_DATABASE_URL_FILE: "${BOSS_DATABASE_URL_FILE:-/run/boss-access/postgres.url}"
+      BOSS_CONNECTOR_SHA256_FILE: /run/boss-access/connector.sha256
+      BOSS_REMOTE_HOST: "${BOSS_REMOTE_HOST:?Set the hostname on your TLS certificate}"
+    ports: !override
+      - target: 8090
+        published: "8090"
+        host_ip: "${BOSS_BIND_IP:-127.0.0.1}"
+    volumes:
+      - type: bind
+        source: "${BOSS_ACCESS_DIR:?Set the private access configuration directory}"
+        target: /run/boss-access
+        read_only: true
+        bind:
+          create_host_path: false

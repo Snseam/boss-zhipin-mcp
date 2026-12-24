@@ -1,0 +1,9 @@
+services:
+  mcp:
+    build:
+      target: cloud-browser
+    shm_size: 512m
+    tmpfs: !override
+      - /tmp:mode=1777,size=512m
+      - /run/boss-login:uid=10001,gid=10001,mode=0700,size=1m
+      - /home/recruiter:uid=10001,gid=10001,mode=0700,size=64m
