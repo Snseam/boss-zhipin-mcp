@@ -3,6 +3,14 @@ search_profile.yaml
 
 # Runtime data
 .boss-checkpoints/
+.boss-storage-id
+postgres.url
+connector.sha256
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+.terraform/
 seen_candidates.json
 seen_candidates.json.bak
 candidates_db.json
@@ -12,6 +20,9 @@ cookies/
 chrome-profile/
 
 # Local clients and credentials
+clients.json
+key.pem
+cert.pem
 .mcp.json
 .env
 .env.*

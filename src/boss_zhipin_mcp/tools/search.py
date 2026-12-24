@@ -9,13 +9,14 @@ from .pages import checked_view
 
 
 class SearchTools(ToolGroup):
-    def _search_rows(self, rows, detail):
+    async def _search_rows(self, rows, detail):
         if detail == "full":
             return rows
+        db = self.runtime.db
         try:
-            return [
-                compact(self.runtime.db.get(row["expectId"]) or row) for row in rows
-            ]
+            return await db.run(
+                lambda: [compact(db.get(row["expectId"]) or row) for row in rows]
+            )
         except OSError:
             return [compact(row) for row in rows]
 
@@ -51,17 +52,20 @@ class SearchTools(ToolGroup):
         all_candidates, stop = await self._search_keyword(keyword.strip(), count)
         if stop:
             return [{**stop, **notice}]
-        new_candidates = self.runtime.db.add_candidates(all_candidates, keyword.strip())
+        db = self.runtime.db
+        new_candidates = await db.run(
+            db.add_candidates, all_candidates, keyword.strip()
+        )
 
         stats = {
             "_stats": True,
             "total_fetched": len(all_candidates),
             "new": len(new_candidates),
             "duplicates": len(all_candidates) - len(new_candidates),
-            "cumulative_seen": self.runtime.db.total,
+            "cumulative_seen": await self.runtime.db.run(lambda: self.runtime.db.total),
             **notice,
         }
-        return [stats] + self._search_rows(new_candidates, detail)
+        return [stats] + await self._search_rows(new_candidates, detail)
 
     def _stop_required(self, result):
         return (
@@ -135,7 +139,8 @@ class SearchTools(ToolGroup):
         if stop:
             return [], [], stop
         try:
-            return raw, self.runtime.db.add_candidates(raw, keyword), None
+            db = self.runtime.db
+            return raw, await db.run(db.add_candidates, raw, keyword), None
         except (candidate_db_mod.DatabaseChanged, OSError) as exc:
             return [], [], _failure("boss_multi_search", exc)
 
@@ -169,7 +174,7 @@ class SearchTools(ToolGroup):
         keywords = self._keywords(keywords)
         city = city or self.runtime.profile.get("job", {}).get("city", "")
         filters = self._filter_notice(city=city, experience=experience)
-        initial_total = self.runtime.db.total
+        initial_total = await self.runtime.db.run(lambda: self.runtime.db.total)
         all_new_candidates = []
         per_keyword_stats = []
         for i, kw in enumerate(keywords):
@@ -179,7 +184,7 @@ class SearchTools(ToolGroup):
                 return (
                     [notice]
                     + per_keyword_stats
-                    + self._search_rows(all_new_candidates, detail)
+                    + await self._search_rows(all_new_candidates, detail)
                 )
             stats = {
                 "_keyword_stats": True,
@@ -206,10 +211,10 @@ class SearchTools(ToolGroup):
                     return (
                         [notice]
                         + per_keyword_stats
-                        + self._search_rows(all_new_candidates, detail)
+                        + await self._search_rows(all_new_candidates, detail)
                     )
 
-        current_total = self.runtime.db.total
+        current_total = await self.runtime.db.run(lambda: self.runtime.db.total)
         summary = {
             **filters,
             "_stats": True,
@@ -230,5 +235,5 @@ class SearchTools(ToolGroup):
         return (
             [summary]
             + per_keyword_stats
-            + self._search_rows(all_new_candidates, detail)
+            + await self._search_rows(all_new_candidates, detail)
         )

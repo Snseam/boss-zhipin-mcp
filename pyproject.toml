@@ -20,12 +20,14 @@ ocr = ["anthropic>=0.30"]
 boss-zhipin-mcp = "boss_zhipin_mcp.cli:main"
 boss-recruiter-demo = "boss_zhipin_mcp.demo:main"
 boss-recruiter-checkpoint = "boss_zhipin_mcp.storage.checkpoint:main"
+boss-recruiter-migrate = "boss_zhipin_mcp.storage.migrate:main"
+boss-recruiter-connector = "boss_zhipin_mcp.storage.connector:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "black>=25", "ruff>=0.11"]
 
 [tool.uv.build-backend]
-source-include = ["install.py", "demo.py", "checkpoint.py", "server.py", "requirements.txt", "uv.lock", "examples/search_profile.example.yaml"]
+source-include = ["install.py", "demo.py", "checkpoint.py", "server.py", "requirements.txt", "uv.lock", "examples/search_profile.example.yaml", "deploy/postgres/requirements.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

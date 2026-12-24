@@ -4,7 +4,7 @@ import os
 import sys
 
 from ..paths import data_dir
-from .candidates import CandidateDB
+from .factory import backend_name, open_database, store_id
 from .sync import CursorExpired, parse_cursor
 
 
@@ -22,8 +22,26 @@ def read_cursor(path):
     return value
 
 
+def _checkpoint_name(root, client):
+    backend = backend_name()
+    if backend == "connector":
+        from .connector import check_pair
+
+        check_pair(root, store_id(os.environ))
+    if backend in ("postgres", "supabase"):
+        return f"{client}-{store_id(os.environ)}"
+    return client
+
+
 def validate_progress(root, cursor, previous):
-    db = CandidateDB(str(root / "candidates_db.json"))
+    if backend_name() == "connector":
+        from .candidates import CandidateDB
+        from .connector import check_pair
+
+        check_pair(root, store_id(os.environ))
+        db = CandidateDB(root / "candidates_db.json")
+    else:
+        db = open_database(root, migrate_legacy=False)
     position, _, boundary = db.validate_cursor(cursor)
     if previous is None or cursor == previous:
         return
@@ -73,7 +91,8 @@ def main():
     if args.previous is not None and args.save is None:
         parser.error("--previous 必须和 --save 同时使用。")
     try:
-        path = data_dir() / ".boss-checkpoints" / args.client
+        root = data_dir()
+        path = root / ".boss-checkpoints" / _checkpoint_name(root, args.client)
         if args.save is not None:
             save_cursor(path, args.save, args.previous)
         print(json.dumps({"cursor": args.save or read_cursor(path)}))

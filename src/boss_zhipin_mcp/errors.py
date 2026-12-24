@@ -4,6 +4,7 @@ from functools import wraps
 from fastmcp.exceptions import ToolError
 
 from .storage import candidates as candidate_db
+from .storage.backend import ConnectorOffline, WriteUnconfirmed
 
 BLOCKED = {"LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "RATE_LIMITED", "LOGIN_BLOCKED"}
 CONTACT = {"boss_greet_by_index", "boss_send_greeting"}
@@ -30,7 +31,7 @@ DEFAULTS = {
 
 def problem(code, message, **extra):
     status = "blocked" if code in BLOCKED else "error"
-    if code == "CONTACT_UNCONFIRMED":
+    if code in {"CONTACT_UNCONFIRMED", "WRITE_UNCONFIRMED"}:
         status = "unknown"
     return {
         "status": status,
@@ -68,7 +69,21 @@ def _normalize(name, result):
     return [issue, *result[1:]] if isinstance(result, list) else issue
 
 
+def storage_failure(exc):
+    if isinstance(exc, WriteUnconfirmed):
+        return problem(
+            "WRITE_UNCONFIRMED",
+            "写入结果未知，请人工查询实际记录，禁止自动重试。",
+            operation_id=exc.operation_id,
+        )
+    if isinstance(exc, ConnectorOffline):
+        return problem("CONNECTOR_OFFLINE", "连接器离线，请检查已配对设备和网络。")
+    return problem("STORAGE_ERROR", "数据不可用，请检查存储连接、权限和磁盘空间。")
+
+
 def _failure(name, exc):
+    if isinstance(exc, (WriteUnconfirmed, ConnectorOffline)):
+        return storage_failure(exc)
     if isinstance(exc, candidate_db.DatabaseChanged):
         return problem("DATA_CONFLICT", "数据库已变化，请重新读取记录，核对后再操作。")
     if isinstance(exc, ToolError):
@@ -86,7 +101,7 @@ def _failure(name, exc):
         return problem(
             "BROWSER_UNAVAILABLE", "浏览器操作未完成，请检查连接及页面状态。"
         )
-    return problem("STORAGE_ERROR", "本地数据不可用，请检查文件格式、权限和磁盘空间。")
+    return storage_failure(exc)
 
 
 def guarded(fn):

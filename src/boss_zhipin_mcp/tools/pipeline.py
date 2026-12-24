@@ -37,15 +37,21 @@ class PipelineTools(ToolGroup):
         Top N 标记为 shortlisted。返回统计、排名和摘要，detail=full 含命中词和正文片段。
         """
         self.runtime.require_profile()
-        top, total, filtered, count = scoring.score_candidates(
-            self.runtime.db, self.runtime.profile, top_n
+        db = self.runtime.db
+        top, total, filtered, count = await db.run(
+            scoring.score_candidates, db, self.runtime.profile, top_n
         )
         # Build result
         results = []
         for i, c in enumerate(top):
             if detail == "compact":
                 results.append(
-                    {"rank": i + 1, **compact(self.runtime.db.get(c["expectId"]))}
+                    {
+                        "rank": i + 1,
+                        **compact(c),
+                        "status": "shortlisted",
+                        "score": c["_score"],
+                    }
                 )
                 continue
             results.append(
@@ -92,6 +98,11 @@ class PipelineTools(ToolGroup):
         boss_filter_and_score 的结果，不要为生成报告重新评分。
         """
         self.runtime.require_profile()
-        return report.render_report(
-            self.runtime.db, self.runtime.profile.get("job", {}), top_n, include_detail
+        db = self.runtime.db
+        return await db.run(
+            report.render_report,
+            db,
+            self.runtime.profile.get("job", {}),
+            top_n,
+            include_detail,
         )

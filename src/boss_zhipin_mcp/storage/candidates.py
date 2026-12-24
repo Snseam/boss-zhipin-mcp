@@ -1,5 +1,6 @@
 """Candidate database — persistent storage for all searched candidates."""
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -7,8 +8,20 @@ import os
 import secrets
 from datetime import date, datetime
 from itertools import islice
+from threading import Event, Lock
 from time import monotonic
 
+from .backend import (
+    DatabaseChanged,
+    FileStore,
+    SnapshotStore,
+    WriteRejected,
+    WriteUnconfirmed,
+    cancellation,
+    check_active,
+    check_revision,
+    revision,
+)
 from .sync import CursorExpired, parse_cursor, validate_sync
 
 log = logging.getLogger("boss-candidate-db")
@@ -62,10 +75,6 @@ def _selector(expect_ids, status, before_date):
     return "before_date", cutoff
 
 
-class DatabaseChanged(ValueError):
-    pass
-
-
 class InvalidPreview(ValueError):
     pass
 
@@ -89,7 +98,7 @@ def validate_database(data):
         raise TypeError("候选人库结构无效，请检查文件或恢复备份。")
     rows = data["candidates"]
     if not all(
-        isinstance(row, dict) and str(row.get("expectId", "")) == eid
+        eid.strip() and isinstance(row, dict) and str(row.get("expectId", "")) == eid
         for eid, row in rows.items()
     ):
         raise ValueError("候选人编号与记录不匹配，请检查数据库备份。")
@@ -97,67 +106,95 @@ def validate_database(data):
         validate_sync(data["sync"], rows)
 
 
-class CandidateDB:
-    """JSON-backed candidate store. Replaces the bare-ID dedup set."""
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("候选人库包含重复字段，请核对备份。")
+    return result
 
-    def __init__(self, db_path: str, legacy_dedup_path: str | None = None):
-        self._path = db_path
-        self._preview = None
-        self._revision = None
-        self._read_stamp = None
-        self._state = {"version": 2, "candidates": {}}
-        if os.path.exists(db_path):
-            self._load()
-        elif legacy_dedup_path and os.path.exists(legacy_dedup_path):
-            self._migrate_legacy(legacy_dedup_path)
-        log.info(f"CandidateDB loaded: {len(self._data['candidates'])} candidates")
+
+def decode_snapshot(data):
+    try:
+        parsed = json.loads(data, object_pairs_hook=_unique_fields)
+        validate_database(parsed)
+        return parsed
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise OSError("候选人库无法解析，请运行 --check 并核对备份。") from exc
+
+
+class CandidateDB:
+    def __init__(
+        self, db_path: str | os.PathLike | SnapshotStore, legacy_dedup_path=None
+    ):
+        self.store = (
+            FileStore(db_path) if isinstance(db_path, (str, os.PathLike)) else db_path
+        )
+        self._preview = self._revision = self._read_stamp = self._state = None
+        self._queue = asyncio.Lock()
+        self._lock = Lock()
+        if isinstance(self.store, FileStore):
+            self.refresh()
+            if (
+                self._revision is None
+                and legacy_dedup_path
+                and os.path.exists(legacy_dedup_path)
+            ):
+                self._migrate_legacy(legacy_dedup_path)
+
+    async def run(self, operation, *args, **kwargs):
+        if isinstance(self.store, FileStore):
+            return operation(*args, **kwargs)
+
+        cancelled = Event()
+
+        def serialized():
+            # A cancelled waiter can leave a worker finishing an in-flight commit.
+            with self._lock:
+                check_active()
+                return operation(*args, **kwargs)
+
+        async with self._queue:
+            token = cancellation.set(cancelled)
+            try:
+                return await asyncio.to_thread(serialized)
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+            finally:
+                cancellation.reset(token)
 
     @property
     def _data(self):
         if self._state is None:
-            self._load()
+            self.refresh()
         return self._state
 
-    def _load(self):
-        with open(self._path, "rb") as f:
-            data = f.read()
-        try:
-            parsed = json.loads(data)
-            validate_database(parsed)
-        except (ValueError, TypeError) as exc:
-            raise OSError("候选人库无法解析，请运行 --check 并核对备份。") from exc
-        self._state = parsed
-        self._revision = hashlib.sha256(data).digest()
-        self._read_stamp = None
-        self._preview = None
-
     def refresh(self):
-        try:
-            info = os.stat(self._path)
-        except FileNotFoundError:
-            if self._revision is None:
-                return
-            raise DatabaseChanged(
-                "候选人库已移除，请核对本地文件后重启服务。"
-            ) from None
-        stamp = (
-            info.st_dev,
-            info.st_ino,
-            info.st_mtime_ns,
-            info.st_ctime_ns,
-            info.st_size,
-        )
-        if stamp == self._read_stamp:
+        stamp = self.store.stamp() if isinstance(self.store, FileStore) else None
+        if stamp is not None and stamp == self._read_stamp and self._state is not None:
             return
-        try:
-            self._check_revision()
-        except DatabaseChanged:
-            self._load()
+        data = self.store.read()
+        current = revision(data)
+        if self._state is None or current != self._revision:
+            self._preview = None
+            if data is None and self._revision is not None:
+                raise DatabaseChanged("候选人库已移除，请核对存储后重启服务。")
+            self._state = (
+                decode_snapshot(data)
+                if data is not None
+                else {"version": 2, "candidates": {}}
+            )
+            self._revision = current
         self._read_stamp = stamp
 
     def _sync(self):
         if "sync" not in self._data:
-            seed = os.fsencode(os.path.realpath(self._path)) + (self._revision or b"")
+            identity = (
+                self.store.cursor_identity()
+                if isinstance(self.store, FileStore)
+                else self.store.identity
+            )
+            seed = identity + (self._revision or b"")
             epoch = hashlib.sha256(seed).hexdigest()[:32]
             self._data["sync"] = {"epoch": epoch, "version": 0, "changes": {}}
         return self._data["sync"]
@@ -208,46 +245,37 @@ class CandidateDB:
         return rows, f"{epoch}:{end}", end < latest
 
     def _check_revision(self):
+        if self._state is None:
+            self.refresh()
+            return
         try:
-            with open(self._path, "rb") as f:
-                current = hashlib.file_digest(f, "sha256").digest()
-        except FileNotFoundError:
-            current = None
-        if current != self._revision:
+            check_revision(self.store.read(), self._revision)
+        except (DatabaseChanged, OSError):
             self._preview = None
-            raise DatabaseChanged("候选人库已在其他窗口变更，请重载服务并重新预览。")
+            raise
 
     def _save(self):
         self._preview = None
         self._read_stamp = None
         try:
+            validate_database(self._data)
             data = json.dumps(
-                self._data, ensure_ascii=False, separators=(",", ":")
+                self._data, ensure_ascii=False, allow_nan=False, separators=(",", ":")
             ).encode()
-            self._write(data)
-        except (OSError, ValueError, TypeError, RecursionError) as exc:
+            check_active()
+            self.store.write(data, self._revision)
+        except (WriteRejected, WriteUnconfirmed, DatabaseChanged):
             self._state = None
-            if self._revision is None and not os.path.exists(self._path):
-                self._state = {"version": 2, "candidates": {}}
-            if isinstance(exc, (OSError, DatabaseChanged)):
-                raise
-            raise OSError("无法编码候选人记录，请检查字段格式和文本编码。") from exc
-        self._revision = hashlib.sha256(data).digest()
-
-    def _write(self, data):
-        os.makedirs(
-            os.path.dirname(os.path.abspath(self._path)), mode=0o700, exist_ok=True
-        )
-        tmp = self._path + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            with os.fdopen(fd, "wb") as f:
-                self._check_revision()
-                f.write(data)
-            os.replace(tmp, self._path)
-        except (OSError, DatabaseChanged):
-            os.unlink(tmp)
             raise
+        except OSError:
+            self._state = None
+            if isinstance(self.store, FileStore):
+                raise
+            raise WriteUnconfirmed("远程写入结果未知，请核对存储后再操作。") from None
+        except (ValueError, TypeError, RecursionError) as exc:
+            self._state = None
+            raise OSError("无法编码候选人记录，请检查字段格式和文本编码。") from exc
+        self._revision = revision(data)
 
     def _migrate_legacy(self, legacy_path: str):
         ids = read_legacy(legacy_path)
@@ -278,7 +306,7 @@ class CandidateDB:
     def add(self, candidate: dict, source_keyword: str = "") -> bool:
         """Add a candidate from search results. Returns True if new."""
         eid = str(candidate.get("expectId", ""))
-        if not eid or eid in self._data["candidates"]:
+        if not eid.strip() or eid in self._data["candidates"]:
             return False
         now = datetime.now().isoformat(timespec="seconds")
         entry = {

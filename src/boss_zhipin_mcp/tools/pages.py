@@ -20,7 +20,7 @@ async def checked_view(db, scraper, index, expected):
         return problem("TARGET_MISMATCH", message, error=message)
     if not result.get("screenshots") and not result.get("share_url"):
         return {"error": "未取得简历或分享链接，请人工核对页面。"}
-    db.record_view(expected, result.get("share_url"))
+    await db.run(db.record_view, expected, result.get("share_url"))
     return result
 
 

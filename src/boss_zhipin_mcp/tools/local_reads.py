@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Annotated, Literal
 
 from fastmcp.exceptions import ToolError
@@ -24,7 +25,19 @@ def compact(row):
     return {key: row[key] for key in COMPACT_FIELDS if key in row}
 
 
+def _query(db, *, detail="full", **filters):
+    db.refresh()
+    try:
+        rows = db.query(**filters)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if detail == "compact":
+        rows = [compact(row) for row in rows]
+    return deepcopy(rows)
+
+
 def _delta(db, since, limit):
+    db.refresh()
     try:
         changes, cursor, more = db.changes_since(since, limit)
     except sync.CursorExpired as exc:
@@ -97,31 +110,27 @@ def register_local_reads(mcp, get_db, *, demo_baseline=None):
                 raise ToolError(
                     "增量查询只支持 since 和 limit，请移除其他筛选、偏移和完整模式。"
                 )
-            db.refresh()
-            return _delta(db, since, limit)
+            return await db.run(_delta, db, since, limit)
         if expect_id is not None and not expect_id.strip():
             raise ToolError("expect_id 不能为空，请提供确切编号或省略该参数。")
-        db.refresh()
-        try:
-            rows = db.query(
-                status=status or None,
-                has_share_url=has_share_url,
-                source_keyword=keyword or None,
-                date_from=date_from or None,
-                limit=limit,
-                offset=offset,
-                expect_id=expect_id,
-            )
-        except ValueError as exc:
-            raise ToolError(str(exc)) from exc
-        if detail == "full":
-            return rows
-        return [compact(row) for row in rows]
+        return await db.run(
+            _query,
+            db,
+            detail=detail,
+            status=status or None,
+            has_share_url=has_share_url,
+            source_keyword=keyword or None,
+            date_from=date_from or None,
+            limit=limit,
+            offset=offset,
+            expect_id=expect_id,
+        )
 
     @mcp.tool(annotations=LOCAL_READ)
     @guarded
     async def boss_pipeline_status() -> dict:
         """只读本地进度、今日新增和状态分布。仅需统计时不必再查名单；增量沿用旧游标，不能用最新 cursor 覆盖未读进度。"""
-        return _status(get_db(), demo_baseline)
+        db = get_db()
+        return await db.run(_status, db, demo_baseline)
 
     return boss_query_db, boss_pipeline_status
