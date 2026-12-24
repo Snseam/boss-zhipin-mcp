@@ -58,6 +58,8 @@ def script(project, name, *args, code=0):
     result = subprocess.run(
         [sys.executable, "-IB", "-X", "utf8", str(project / name), *args],
         cwd=project.parent,
+        # Windows 直接继承进程环境时，空字符串可能变成未设置。
+        env=os.environ.copy(),
         check=False,
         capture_output=True,
         encoding="utf-8",
