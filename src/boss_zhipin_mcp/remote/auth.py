@@ -11,6 +11,7 @@ from starlette.middleware import Middleware
 from starlette.responses import Response
 
 Scope = Literal["read", "write", "browser", "contact", "admin"]
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43,128}")
 
 
 class ClientGrant(BaseModel):
@@ -79,14 +80,33 @@ class ClientVerifier(TokenVerifier):
         super().__init__()
         self.path = path
         self.edge_host = edge_host
+        self._cached_raw: bytes | None = None
+        self._cached_grants = None
         if edge_host is None:
-            read_grants(path)
+            self._load_grants()
         else:
             self.grants = parse_grants(policy or "")
             if not any(
                 g.expires_at > time.time() and "read" in g.scopes for g in self.grants
             ):
                 raise ValueError("Set BOSS_CLIENTS_JSON with an unexpired read grant.")
+
+    def _load_grants(self):
+        try:
+            raw = self.path.read_bytes()
+        except OSError:
+            self._cached_raw = self._cached_grants = None
+            raise ValueError("Cannot read clients.json. Check file access.") from None
+        if raw == self._cached_raw and self._cached_grants is not None:
+            return self._cached_grants
+        try:
+            grants = parse_grants(raw)
+        except ValueError:
+            self._cached_raw = self._cached_grants = None
+            raise
+        self._cached_raw = raw
+        self._cached_grants = grants
+        return grants
 
     def get_middleware(self):
         return [
@@ -95,20 +115,16 @@ class ClientVerifier(TokenVerifier):
         ]
 
     async def verify_token(self, token):
-        if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
+        if not _TOKEN_RE.fullmatch(token):
             return None
         digest = hashlib.sha256(token.encode("ascii")).hexdigest()
         try:
-            grants = (
-                self.grants if self.edge_host is not None else read_grants(self.path)
-            )
+            grants = self.grants if self.edge_host is not None else self._load_grants()
         except ValueError:
             return None
+        now = time.time()
         for grant in grants:
-            if (
-                hmac.compare_digest(grant.sha256, digest)
-                and time.time() < grant.expires_at
-            ):
+            if hmac.compare_digest(grant.sha256, digest) and now < grant.expires_at:
                 return AccessToken(
                     token=token,
                     client_id=grant.client_id,
