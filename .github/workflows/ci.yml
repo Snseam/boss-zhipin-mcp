@@ -63,6 +63,9 @@ jobs:
           uv run --no-project --python ${{ matrix.python }}
           --with-requirements requirements.txt --with '${{ matrix.fastmcp }}' --with pytest
           python -B -m pytest -q -p no:cacheprovider -W error
+      - name: Test source-built Compose service and volume recreation
+        if: matrix.fastmcp == 'fastmcp==4.2.11'
+        run: uv run --locked python -B -m pytest -q -p no:cacheprovider tests/deployment/compose_smoke.py
       - name: Smoke test fresh setup and Demo
         if: matrix.fastmcp == 'fastmcp'
         run: |
