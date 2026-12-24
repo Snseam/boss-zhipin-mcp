@@ -354,14 +354,10 @@ class BossBrowser:
         except PlaywrightError:
             return False
 
-    async def check_and_screenshot_verification(self) -> dict | None:
-        """Check if the current page has a verification/CAPTCHA overlay.
-
-        Returns screenshot info if verification detected, None otherwise.
-        """
+    async def needs_verification(self) -> bool:
         page = self.page
         if page.url == "about:blank":
-            return None
+            return False
         url_is_verify = self._is_verification_url(page.url)
         try:
             has_verify = await self.page.evaluate("""() => {
@@ -383,7 +379,10 @@ class BossBrowser:
             if not url_is_verify:
                 raise
             has_verify = True
-        if not (url_is_verify or has_verify):
+        return bool(url_is_verify or has_verify)
+
+    async def check_and_screenshot_verification(self) -> dict | None:
+        if not await self.needs_verification():
             return None
         result = {
             "needs_verification": True,
