@@ -1,14 +1,11 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
-    <img src="assets/brand/hero-light.svg" alt="BOSS 直聘 MCP Server 与招聘者 Skill" width="100%">
-  </picture>
-</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
+  <img src="assets/brand/hero-light.svg" alt="候选人档案夹与放大镜插画" width="100%">
+</picture>
 
-<p align="center">
-  <strong>在 Claude Code 或 Codex 里跟进招聘</strong><br>
-  查本地进度，核对人选，起草面谈邀请。
-</p>
+<h1 align="center">BOSS 直聘 MCP Server 与招聘者 Skill</h1>
+
+<p align="center">在 Claude Code 或 Codex 里查本地进度、核对人选、起草面谈邀请。</p>
 
 <p align="center">
   <a href="#无账号演示"><img src="assets/brand/try-demo.png" width="138" alt="试用 Demo"></a>&nbsp;&nbsp;
@@ -23,7 +20,9 @@
 
 **用 3 位虚构候选人试一次。** 无需 BOSS 直聘账号、浏览器或模型密钥。演示只有两个只读工具，不读取正式库，退出后重置。
 
-进入仓库根目录，运行以下命令。首次安装可能联网下载依赖。
+**运行环境**：安装器优先使用 uv。没有 uv 时，请先准备 Python 3.12+、venv 和 pip。首次安装可能联网下载 Python 和依赖。
+
+在仓库根目录运行以下命令。Windows 用户将 `python3` 换成 `py -3`。
 
 ```bash
 python3 install.py --demo
@@ -56,8 +55,6 @@ py -3 install.py --demo --client claude-code
 uv run --no-project --python 3.12 install.py --demo --client codex
 ```
 
-没有 uv 时，需要本机提供 Python 3.12+、venv 和 pip。
-
 </details>
 
 <p align="center">
@@ -89,7 +86,11 @@ uv run --no-project --python 3.12 install.py --demo --client codex
 > [!IMPORTANT]
 > 本项目是非官方的 BOSS 直聘招聘者工具。使用真实数据前，请确认平台许可和个人信息处理权限，保留客户端审批。即使数据保存在本机，工具返回的姓名、编号和简历内容仍可能进入模型上下文。
 
-**先停用演示连接，再选择客户端。** 正式安装会准备浏览器和二维码依赖并执行自检，只输出配置片段，不会改写客户端设置或替你授权。若发现旧库，首次启动前请先备份。
+**先停用演示连接。** 安装器会安装 Playwright、Pillow 和 pyzbar 等 Python 包并执行自检，不会安装系统浏览器或 zbar，也不会改写客户端设置或替你授权。若发现旧库，首次启动前请先备份。
+
+自检通过后仍需留意警告：访问平台前检查 Chrome 或 Edge；需要解码二维码时检查系统 zbar。缺少这些组件不影响本地查询。
+
+选择下方的客户端。**Windows 用户请将所有命令中的 `python3` 换成 `py -3`。**
 
 <details>
 <summary><strong>Claude Code</strong>　项目级配置</summary>
@@ -120,7 +121,7 @@ python3 install.py --client codex
 python3 install.py
 ```
 
-从输出中选择对应的配置片段。Windows 用 `py -3` 替代 `python3`。具体配置文件位置、超时和传输方式见[多客户端指南](docs/mcp-clients.md)。支持 MCP 不一定支持项目 Skill。
+从输出中选择对应的配置片段。具体配置文件位置、超时和传输方式见[多客户端指南](docs/mcp-clients.md)。支持 MCP 不一定支持项目 Skill。
 
 </details>
 
@@ -128,17 +129,26 @@ python3 install.py
 
 ## 招聘者 Skill
 
-MCP 提供工具，[Skill](.claude/skills/boss-recruiter/SKILL.md) 帮助 Agent 判断该读什么、何时停下。Claude Code 和 Codex 共用一份指引，分别保存进度。
+MCP 提供工具，[Skill](.claude/skills/boss-recruiter/SKILL.md) 帮助 Agent 判断该读什么、何时停下。Claude Code 和 Codex 共用一份指引，但各自保存进度。
 
-| 直接这样问               | 应得到的结果                                             |
-| :----------------------- | :------------------------------------------------------- |
-| 上次之后有哪些变化？     | 从已保存的进度查新增与更新。没有旧进度时，先建立基准。   |
-| 只核对这位候选人。       | 按确认的编号读取摘要，不自动展开整份简历。               |
-| 列出入围人选的姓名。     | 先看小页名单。需要报告时再导出，累计入围不等于本轮排名。 |
-| 写一条面谈邀请，先不发。 | 只给草稿。发送结果不明时先人工核查，不自动补发。         |
-| 清理一部分旧记录。       | 先预览数量，等待二次确认。删除的是完整记录，无法撤销。   |
+**第一次使用增量查询**，请在正式服务中明确说「从现在开始记住本地招聘进度」。允许客户端执行本地检查点命令并确认保存成功后，下次再问「上次之后有哪些变化？」。普通查询不会自动保存进度，没有旧基准就无法还原此前的变化。
 
-遇到登录、验证、限流或身份不一致，交还招聘者处理。联系前必须同时核对列表位置和用户已确认的候选人编号。
+| 直接这样问                           | 应得到的结果                                               |
+| :----------------------------------- | :--------------------------------------------------------- |
+| 上次之后有哪些变化？                 | 从当前客户端保存的基准查询新增和更新，不覆盖未读进度。     |
+| 只核对这位候选人。                   | 按确认的编号读取摘要，不自动展开整份简历。                 |
+| 列出入围人选的姓名。                 | 先看小页名单。需要报告时再导出，累计入围不等于本轮排名。   |
+| 写一条面谈邀请，先不发。             | 只给草稿。发送结果不明时先人工核查，不自动补发。           |
+| 只预览删除状态为 `rejected` 的记录。 | 只报告匹配数量，不删除。若要继续，须在预览后再次明确确认。 |
+
+**删除记录**：只提供一个明确条件（编号列表、状态或截止日期）。条件不清时先追问。确认删除后会永久移除完整记录，无法撤销。详见[删除流程](docs/tools.md)。
+
+**联系候选人**：先确认平台授权、联系人和最终消息，再按入口核对目标：
+
+- 按列表位置联系（`boss_greet_by_index`）：当前 `index` 必须与用户事先确认的 `expect_id` 匹配。
+- 按个人页面联系（`boss_send_greeting`）：核对 `profile_url` 是否指向已确认的候选人，无需列表序号。
+
+遇到登录、验证、限流或身份不一致时，停止操作并交还招聘者处理。
 
 ## 文档与开发
 
