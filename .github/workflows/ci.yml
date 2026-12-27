@@ -34,6 +34,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       BOSS_CDP_URL: https://example.invalid
+      BOSS_SEEKER_CDP_URL: https://example.invalid
     steps:
       - name: Enable project skill links on Windows
         if: runner.os == 'Windows'
@@ -70,5 +71,7 @@ jobs:
         if: matrix.fastmcp == 'fastmcp'
         run: |
           python install.py --demo --client claude-code
-          uv run --no-sync python -c "import importlib.util as u; assert not any(u.find_spec(x) for x in ('playwright','anthropic','pyzbar','PIL'))"
+          python install.py --role seeker --demo --client claude-code
+          uv run --no-sync python -c "import importlib.util as u; assert not any(u.find_spec(x) for x in ('playwright','patchright','anthropic','pyzbar','PIL'))"
           python install.py --client codex
+          python install.py --role seeker --client codex

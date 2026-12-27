@@ -49,4 +49,5 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "ROOT", folder)
     monkeypatch.delenv("BOSS_DATA_DIR", raising=False)
     monkeypatch.setenv("BOSS_CDP_URL", "https://example.invalid")
+    monkeypatch.setenv("BOSS_SEEKER_CDP_URL", "https://example.invalid")
     return folder
