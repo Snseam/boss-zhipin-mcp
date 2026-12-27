@@ -3,11 +3,22 @@ from functools import wraps
 
 from fastmcp.exceptions import ToolError
 
-from .storage import candidates as candidate_db
-from .storage.backend import ConnectorOffline, WriteUnconfirmed
+from .storage.backend import ConnectorOffline, DatabaseChanged, WriteUnconfirmed
 
-BLOCKED = {"LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "RATE_LIMITED", "LOGIN_BLOCKED"}
-CONTACT = {"boss_greet_by_index", "boss_send_greeting"}
+BLOCKED = {
+    "LOGIN_REQUIRED",
+    "VERIFICATION_REQUIRED",
+    "RATE_LIMITED",
+    "LOGIN_BLOCKED",
+    "ROLE_MISMATCH",
+    "HUMAN_TAKEOVER_REQUIRED",
+}
+CONTACT = {
+    "boss_greet_by_index",
+    "boss_send_greeting",
+    "boss_seeker_greet_job",
+    "boss_seeker_reply_chat",
+}
 CODES = {
     "risk_control": "VERIFICATION_REQUIRED",
     "login_required": "LOGIN_REQUIRED",
@@ -15,6 +26,8 @@ CODES = {
     "blocked_about_blank": "LOGIN_BLOCKED",
     "timeout": "LOGIN_TIMEOUT",
     "unknown": "CONTACT_UNCONFIRMED",
+    "role_mismatch": "ROLE_MISMATCH",
+    "human_takeover_required": "HUMAN_TAKEOVER_REQUIRED",
 }
 DEFAULTS = {
     "boss_login": "LOGIN_FAILED",
@@ -26,6 +39,15 @@ DEFAULTS = {
     "boss_greet_by_index": "CONTACT_FAILED",
     "boss_send_greeting": "CONTACT_FAILED",
     "boss_reload": "RELOAD_FAILED",
+    "boss_seeker_login": "LOGIN_FAILED",
+    "boss_seeker_search_jobs": "SEARCH_FAILED",
+    "boss_seeker_recommend_jobs": "SEARCH_FAILED",
+    "boss_seeker_view_job": "VIEW_FAILED",
+    "boss_seeker_sync_chats": "SYNC_FAILED",
+    "boss_seeker_read_chat": "VIEW_FAILED",
+    "boss_seeker_greet_job": "CONTACT_FAILED",
+    "boss_seeker_reply_chat": "CONTACT_FAILED",
+    "boss_seeker_reload": "RELOAD_FAILED",
 }
 
 
@@ -84,7 +106,7 @@ def storage_failure(exc):
 def _failure(name, exc):
     if isinstance(exc, (WriteUnconfirmed, ConnectorOffline)):
         return storage_failure(exc)
-    if isinstance(exc, candidate_db.DatabaseChanged):
+    if isinstance(exc, DatabaseChanged):
         return problem("DATA_CONFLICT", "数据库已变化，请重新读取记录，核对后再操作。")
     if isinstance(exc, ToolError):
         return problem("INVALID_ARGUMENT", str(exc))
@@ -95,6 +117,9 @@ def _failure(name, exc):
     if isinstance(exc, BlockingIOError) and name in (
         "boss_query_db",
         "boss_pipeline_status",
+        "boss_seeker_query_jobs",
+        "boss_seeker_query_chats",
+        "boss_seeker_status",
     ):
         return problem("READ_BUSY", "本地读取暂不可用，请稍后重试一次。")
     if isinstance(exc, (TimeoutError, RuntimeError)):
@@ -111,7 +136,7 @@ def guarded(fn):
             result = await fn(*args, **kwargs)
         except (
             ToolError,
-            candidate_db.DatabaseChanged,
+            DatabaseChanged,
             OSError,
             json.JSONDecodeError,
             RuntimeError,

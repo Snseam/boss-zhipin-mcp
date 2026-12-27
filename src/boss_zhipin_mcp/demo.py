@@ -49,11 +49,28 @@ async def walkthrough(server):
 
 def main():
     parser = argparse.ArgumentParser(description="演示本地进度与增量查询")
+    parser.add_argument(
+        "--role",
+        default="recruiter",
+        choices=["recruiter", "seeker"],
+        help="演示角色：recruiter 或 seeker",
+    )
     parser.add_argument("--stdio", action="store_true", help="启动只读演示 MCP 服务")
     args = parser.parse_args()
+    if args.role == "seeker":
+        from .seeker_demo import seeker_demo_server
+        from .seeker_demo import walkthrough as seeker_walkthrough
+
+        with TemporaryDirectory(prefix="boss-seeker-demo-") as directory:
+            demo = seeker_demo_server(directory)
+            if args.stdio:
+                demo.run(transport="stdio", show_banner=False)
+            else:
+                asyncio.run(seeker_walkthrough(demo))
+        return
     with TemporaryDirectory(prefix="boss-demo-") as directory:
         demo = demo_server(directory)
         if args.stdio:
-            demo.run(transport="stdio")
+            demo.run(transport="stdio", show_banner=False)
         else:
             asyncio.run(walkthrough(demo))

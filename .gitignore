@@ -1,5 +1,6 @@
-# User config (contains company info)
+# User config (contains company / personal resume info)
 search_profile.yaml
+seeker/
 
 # Runtime data
 .boss-checkpoints/

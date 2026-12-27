@@ -127,19 +127,36 @@ def install_storage_driver(python, uv, *, demo):
     run([*command, "--quiet", "-r", str(package)])
 
 
-def configuration(client, python, demo):
-    name = "boss-recruiter-demo" if demo else "boss-recruiter"
-    args = [str(ROOT / "demo.py"), "--stdio"] if demo else [str(ROOT / "server.py")]
+def configuration(client, python, demo, *, role="recruiter"):
+    prefix = "boss-seeker" if role == "seeker" else "boss-recruiter"
+    name = f"{prefix}-demo" if demo else prefix
+    if demo:
+        args = (
+            [str(ROOT / "demo.py"), "--role", "seeker", "--stdio"]
+            if role == "seeker"
+            else [str(ROOT / "demo.py"), "--stdio"]
+        )
+    else:
+        args = (
+            [str(ROOT / "server.py"), "--role", "seeker"]
+            if role == "seeker"
+            else [str(ROOT / "server.py")]
+        )
     command = str(python)
     env = {"NO_PROXY": "localhost,127.0.0.1"}
     if not demo:
-        for key in (
-            "BOSS_DATA_DIR",
-            "BOSS_STORAGE_BACKEND",
-            "BOSS_STORE_ID",
-            "BOSS_DATABASE_URL_FILE",
-            "BOSS_DATABASE_CA_FILE",
-        ):
+        keys = (
+            ("BOSS_DATA_DIR", "BOSS_SEEKER_CDP_URL")
+            if role == "seeker"
+            else (
+                "BOSS_DATA_DIR",
+                "BOSS_STORAGE_BACKEND",
+                "BOSS_STORE_ID",
+                "BOSS_DATABASE_URL_FILE",
+                "BOSS_DATABASE_CA_FILE",
+            )
+        )
+        for key in keys:
             if key in os.environ:
                 env[key] = os.environ[key]
     if client == "codex":
@@ -165,17 +182,26 @@ def configuration(client, python, demo):
     return json.dumps({root: {name: entry}}, ensure_ascii=False, indent=2)
 
 
-def check_install(python, demo):
+def check_install(python, demo, *, role="recruiter"):
+    skill_name = "boss-seeker" if role == "seeker" else "boss-recruiter"
     for name in (".claude", ".agents"):
-        skill = ROOT / name / "skills" / "boss-recruiter"
+        skill = ROOT / name / "skills" / skill_name
         if not (skill / "SKILL.md").is_file():
-            log(f"未发现 {name} 的项目 Skill，请参照 README 检查检出方式。")
+            log(
+                f"未发现 {name} 的项目 Skill（{skill_name}），请参照 README 检查检出方式。"
+            )
     if demo:
         log("正在用临时虚构库验证 MCP。跳过正式配置、数据库和浏览器检查。")
-        run([str(python), "-IB", "-X", "utf8", "demo.py"])
+        cmd = [str(python), "-IB", "-X", "utf8", "demo.py"]
+        if role == "seeker":
+            cmd.extend(["--role", "seeker"])
+        run(cmd)
         return
+    cmd = [str(python), "-IB", "-X", "utf8", "server.py", "--check"]
+    if role == "seeker":
+        cmd.extend(["--role", "seeker"])
     check = subprocess.run(
-        [str(python), "-IB", "-X", "utf8", "server.py", "--check"],
+        cmd,
         cwd=ROOT,
         capture_output=True,
         check=False,
@@ -192,13 +218,19 @@ def main():
         description="准备本地 MCP 环境并打印配置，不改写客户端设置。"
     )
     parser.add_argument(
+        "--role",
+        default="recruiter",
+        choices=("recruiter", "seeker"),
+        help="选择服务角色：recruiter（招聘者）或 seeker（求职者）",
+    )
+    parser.add_argument(
         "--demo", action="store_true", help="只使用临时虚构数据和只读演示服务"
     )
     parser.add_argument("--client", choices=CLIENTS, help="仅输出指定客户端的配置片段")
     args = parser.parse_args()
     try:
         python = prepare(demo=args.demo)
-        check_install(python, args.demo)
+        check_install(python, args.demo, role=args.role)
     except subprocess.CalledProcessError:
         log("环境准备或演示失败，请检查上方错误、网络和 Python 3.12+ 环境后重试。")
         return 1
@@ -208,9 +240,12 @@ def main():
     except RuntimeError as exc:
         log(str(exc))
         return 1
-    log("验证通过。仅合并所用客户端的配置片段，重启后调用 boss_pipeline_status。")
+    status_tool = (
+        "boss_seeker_status" if args.role == "seeker" else "boss_pipeline_status"
+    )
+    log(f"验证通过。仅合并所用客户端的配置片段，重启后调用 {status_tool}。")
     if args.client:
-        print(configuration(args.client, python, args.demo))
+        print(configuration(args.client, python, args.demo, role=args.role))
     else:
         for client, label in [
             ("claude-code", "Claude Code / Claude Desktop / Cursor"),
@@ -219,7 +254,9 @@ def main():
             ("vscode", "VS Code Copilot"),
             ("vscode-local", "VS Code Local"),
         ]:
-            print(f"\n{label}\n{configuration(client, python, args.demo)}")
+            print(
+                f"\n{label}\n{configuration(client, python, args.demo, role=args.role)}"
+            )
     return 0
 
 
