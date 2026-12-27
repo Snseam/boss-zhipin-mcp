@@ -1,0 +1,64 @@
+# Boss Seeker Profile — Example Configuration
+# Copy this file to <data_dir>/seeker/seeker_profile.yaml and customize for your needs.
+
+target:
+  titles:
+    - "AI应用工程师"
+    - "大模型后端工程师"
+  cities:
+    - "上海"
+    - "杭州"
+  min_salary_k: 25
+  max_salary_k: 55
+  experience: "3-5年"
+  degree: "本科"
+
+filter:
+  exclude_companies:
+    - "示例外包公司"
+  exclude_keywords:
+    - "外包"
+    - "驻场"
+    - "劳务派遣"
+    - "单休"
+    - "电销"
+  require_welfare:
+    - "双休"
+    - "五险一金"
+  active_levels:
+    - "刚刚活跃"
+    - "今日活跃"
+    - "3日内活跃"
+    - "本周活跃"
+
+scoring:
+  must_skills:
+    - "Python"
+    - "LLM"
+    - "RAG"
+    - "Agent"
+  bonus_skills:
+    - "FastAPI"
+    - "Playwright"
+    - "MCP"
+    - "分布式"
+  preferred_stages:
+    - "B轮"
+    - "C轮"
+    - "D轮及以上"
+    - "已上市"
+  preferred_scales:
+    - "100-499人"
+    - "500-999人"
+    - "1000-9999人"
+    - "10000人以上"
+
+keywords:
+  - "AI Agent 工程师"
+  - "大模型应用开发"
+  - "Python LLM"
+
+greeting:
+  daily_limit: 25
+  min_interval_sec: 10
+  jitter_max_sec: 5

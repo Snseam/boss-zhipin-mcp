@@ -1,0 +1,7 @@
+先确定用户需要求职演示还是正式求职环境。未指定服务且 `boss-seeker` 与 `boss-seeker-demo` 同时连接时先问用户，不用真实岗位库试探。仅排障时先查客户端工具列表，已连接可直接调对应服务的 `boss_seeker_status` 验证，不重复安装。工具可用不代表已登录牛人账号。
+
+安装时在仓库根目录运行 `python3 install.py --role seeker --demo --client claude-code`（Codex 换 `codex`，Windows 换 `py -3`）。需要正式求职环境时去掉 `--demo`。脚本会准备 `.venv`（含 Patchright 托管浏览器驱动）并运行自检，stdout 输出配置片段，stderr 输出进度。请让用户检查后仅合并指定服务条目，不要覆盖整份客户端配置。
+
+求职演示只使用 `boss-seeker-demo` 下的 `boss_seeker_status`、`boss_seeker_query_jobs` 和 `boss_seeker_query_chats`。核对 `demo=true`、虚构岗位数量及 `requires_human=true` 示例会话；查演示变化时将 `demo_baseline` 传给 `boss_seeker_query_jobs(since=...)`。演示退出即重置，禁止读写正式检查点。
+
+正式求职环境自检用 `.venv/bin/python server.py --role seeker --check`（独立 wheel 用 `boss-seeker-mcp --check`）。求职数据保存在数据目录的 `seeker/` 子目录下（`jobs_db.json`、`seeker_profile.yaml`、`resume.md`、`chrome-profile/`、`cookies/`），与招聘者端物理隔离。登录浏览器时优先连接本机 Chrome CDP（默认 `127.0.0.1:9223` 或 `BOSS_SEEKER_CDP_URL`），未启动外部调试端口时自动通过 Patchright 启动独立托管浏览器。务必确认手机 App 中账号当前身份为「牛人（求职者）」。

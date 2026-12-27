@@ -1,0 +1,6 @@
+求职检查点仅用于当前仓库对应的正式求职库（`<数据目录>/seeker/jobs_db.json`）。只有用户要求记住或继续求职进度时才执行。若正式服务设置了 `BOSS_DATA_DIR`，检查点命令必须使用同一绝对路径。独立安装包可用 `boss-seeker-checkpoint` 替代 `PY checkpoint.py --role seeker`。下列命令中 `PY` 为 `.venv/bin/python`，`CLIENT` 仅取 `claude-code` 或 `codex`。
+
+1. 先执行 `PY checkpoint.py --role seeker CLIENT`，记录原值 `OLD`。返回 `{"cursor": null}` 表示尚未建立基准。用户要求建立基准时先调 `boss_seeker_status()`，确认后执行 `PY checkpoint.py --role seeker CLIENT --save BASE`。普通进度查询不自动推进检查点，已有 `OLD` 不得覆盖。
+2. 查询上次以来的岗位变化时调用 `boss_seeker_query_jobs(since=OLD, limit=10)`，仅传这两个参数，不混用筛选、`offset` 或 `detail="full"`。先检查协议错误和首项 `error_code`，再核对 `_delta`、`count`、`has_more`、`next_cursor`。
+3. 处理完本页后再执行 `PY checkpoint.py --role seeker CLIENT --save NEXT --previous OLD`，成功后才将 `NEXT` 视为新的 `OLD`。`has_more=true` 时继续翻页或明确提示仍有未读变化。发生错误、中断或写入冲突时禁止推进或强行覆盖。
+4. 收到 `CURSOR_EXPIRED` 时停止，不猜测已删岗位。征得用户同意后，从 `boss_seeker_status()` 获取新基准，按普通分页重新核对本地岗位摘要，核对完成后再以原 `OLD` 作为 `--previous` 更新检查点。

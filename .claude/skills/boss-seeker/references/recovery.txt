@@ -1,0 +1,9 @@
+先检查 MCP 协议错误，再检查字典或列表首项的 `error_code`、`_partial`、`status` 和 `message`。部分结果只汇报已完成部分和中断点，不自动补跑；失败绝不推进检查点。
+
+- `ROLE_MISMATCH`：当前浏览器登录的是招聘者（BOSS）身份。立即停止，请用户在手机端 BOSS 直聘 App「我的 -> 设置 -> 切换身份」切换为牛人（求职者）并刷新网页后再试，不要强行改写 Cookie 或跳转。
+- `HUMAN_TAKEOVER_REQUIRED`：会话或回复触发了人工接管闸门（约面试、谈薪资、换微信/电话/邮箱、发附件简历或确认外包/单休）。立即停止发送，展示已保存草稿与阻断原因，交由用户本人在平台处理，不得试图改写文案绕过检查。
+- `LOGIN_REQUIRED`、`VERIFICATION_REQUIRED`、`RATE_LIMITED`、`BROWSER_UNAVAILABLE`：立即停止，保留已完成记录，由用户在本人浏览器处理登录、滑块验证或等待配额恢复。
+- `CONTACT_UNCONFIRMED`、`unknown`、超时或断连：不能判断打招呼或回复是否已送达。请用户直接在 BOSS 聊天列表核实，严禁自动重试或自行标记 `greeted`。
+- `TARGET_MISMATCH`：页面岗位编号、公司名称或聊天对象与用户确认的信息不符。立即停止并重新核对。
+- `DATA_CONFLICT`、`PREVIEW_INVALID`：重新读取记录，涉及删除时重新预览并再次确认；`READ_BUSY`（`retryable=true`）允许稍后重试一次只读查询；`CURSOR_EXPIRED` 按 `sync.txt` 获准后重建基准。
+- 如需排查页面结构变化，仅可使用脱敏的 `boss_seeker_debug_page`；修改配置或简历后可用 `boss_seeker_reload` 重载。

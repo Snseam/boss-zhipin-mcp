@@ -3,9 +3,9 @@
   <img src="assets/brand/hero-light.svg" alt="候选人档案夹与放大镜插画" width="100%">
 </picture>
 
-<h1 align="center">BOSS 直聘 MCP Server 与招聘者 Skill</h1>
+<h1 align="center">BOSS 直聘双角色 MCP Server 与 Skill（招聘者 / 求职者）</h1>
 
-<p align="center">在 Claude Code 或 Codex 里查本地进度、核对人选、起草面谈邀请。</p>
+<p align="center">在 Claude Code 或 Codex 里管理招聘进度与求职投递：查本地进度、核对岗位或人选、起草沟通与收件箱跟进。</p>
 
 <p align="center">
   <a href="#无账号演示"><img src="assets/brand/try-demo.png" width="138" alt="试用 Demo"></a>&nbsp;&nbsp;
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/mcp-clients.md">客户端配置</a> · <a href="#招聘者-skill">招聘者 Skill</a> · <a href="docs/tools.md">17 个工具</a> · <a href="#private-deployment">私有化部署（Experimental）</a> · <a href="docs/troubleshooting.md">排障</a>
+  <a href="docs/mcp-clients.md">客户端配置</a> · <a href="#招聘者-skill">招聘者 Skill</a> · <a href="docs/tools.md">招聘者 17 工具</a> · <a href="docs/seeker-tools.md">求职者 19 工具</a> · <a href="#private-deployment">私有化部署（Experimental）</a> · <a href="docs/troubleshooting.md">排障</a>
 </p>
 
 ## 无账号演示
@@ -86,7 +86,9 @@ uv run --no-project --python 3.12 install.py --demo --client codex
 > [!IMPORTANT]
 > 本项目是非官方的 BOSS 直聘招聘者工具。使用真实数据前，请确认平台许可和个人信息处理权限，保留客户端审批。即使数据保存在本机，工具返回的姓名、编号和简历内容仍可能进入模型上下文。
 
-**先停用演示连接。** 安装器会安装 Playwright、Pillow 和 pyzbar 等 Python 包并执行自检，不会安装系统浏览器或 zbar，也不会改写客户端设置或替你授权。若发现旧库，首次启动前请先备份。
+**先停用演示连接。** 安装器会安装 Patchright、Playwright、Pillow 和 pyzbar 等 Python 包并执行自检，不会安装系统浏览器或 zbar，也不会改写客户端设置或替你授权。若发现旧库，首次启动前请先备份。
+
+如需接入**求职者（牛人）端**，给安装和启动命令加上 `--role seeker`（无账号求职演示加 `--role seeker --demo`），求职数据与浏览器配置独立保存在 `<数据目录>/seeker/`，配套 [求职者 Skill](.claude/skills/boss-seeker/SKILL.md) 与 [求职者工具参考](docs/seeker-tools.md)。未启动本机外部 Chrome CDP 时，托管启动默认使用 **Patchright**。
 
 自检通过后仍需留意警告：访问平台前检查 Chrome 或 Edge；需要解码二维码时检查系统 zbar。缺少这些组件不影响本地查询。
 
@@ -175,9 +177,9 @@ docker compose up -d --build --wait
 
 ## 文档与开发
 
-**使用**　[客户端配置](docs/mcp-clients.md) · [工具与增量查询](docs/tools.md) · [常见问题](docs/troubleshooting.md)
+**使用**　[客户端配置](docs/mcp-clients.md) · [招聘者工具](docs/tools.md) · [求职者工具](docs/seeker-tools.md) · [常见问题](docs/troubleshooting.md)
 
-**配置**　[岗位示例](examples/search_profile.example.yaml) · [数据保护与升级](docs/configuration.md)
+**配置**　[招聘岗位示例](examples/search_profile.example.yaml) · [求职偏好示例](examples/seeker_profile.example.yaml) · [简历示例](examples/resume.example.md) · [数据保护与升级](docs/configuration.md)
 
 **开发**　[架构与测试](docs/architecture.md) · [跨平台 CI](.github/workflows/ci.yml) · [依赖与构建](pyproject.toml)
 

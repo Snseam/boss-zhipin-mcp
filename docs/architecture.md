@@ -1,8 +1,8 @@
 # 开发与架构
 
-[项目首页](../README.md) · [数据目录](configuration.md) · [MCP 工具](tools.md)
+[项目首页](../README.md) · [数据目录](configuration.md) · [招聘者工具](tools.md) · [求职者工具](seeker-tools.md)
 
-项目在一个 Python 包内提供两种服务。正式服务有 17 个工具；演示只注册两个本地只读工具，不加载正式环境的配置、凭据、浏览器模块或数据库。
+项目在一个 Python 包内提供**双角色服务与各自独立的只读演示**：招聘者服务 `boss-recruiter` 有 17 个工具，求职者服务 `boss-seeker` 有 19 个工具（含 Phase 2 收件箱同步、回复草拟与人工接管闸门）。两套演示分别只注册本地只读工具，不加载正式环境的配置、凭据、浏览器模块或数据库。
 
 ## 从哪里开始读代码
 
@@ -11,10 +11,10 @@
 | 启动与诊断      | [cli.py](../src/boss_zhipin_mcp/cli.py)、[diagnostics.py](../src/boss_zhipin_mcp/diagnostics.py)                                                                                | `--check` 在正式服务导入和旧库迁移之前运行。                               |
 | 注册与权限提示  | [server.py](../src/boss_zhipin_mcp/server.py)、[runtime.py](../src/boss_zhipin_mcp/runtime.py)                                                                                  | 显式注册，服务实例各自持有库、浏览器连接和操作锁。提示不是访问控制。       |
 | 本地查询与 Demo | [local_reads.py](../src/boss_zhipin_mcp/tools/local_reads.py)、[demo.py](../src/boss_zhipin_mcp/demo.py)                                                                        | 两个服务共用查询和摘要逻辑，分别注入正式库和临时库。                       |
-| 平台交互        | [session.py](../src/boss_zhipin_mcp/browser/session.py)、[page.py](../src/boss_zhipin_mcp/browser/page.py)                                                                      | 会话与页面身份共用校验，搜索、查看、联系分别实现。浏览器层不写候选人库。   |
-| 存储与恢复      | [candidates.py](../src/boss_zhipin_mcp/storage/candidates.py)、[sync.py](../src/boss_zhipin_mcp/storage/sync.py)、[checkpoint.py](../src/boss_zhipin_mcp/storage/checkpoint.py) | 存储层只用标准库。工具调用公开方法，不能自行写 JSON 或调用私有保存方法。   |
-| 评分与报告      | [scoring.py](../src/boss_zhipin_mcp/services/scoring.py)、[report.py](../src/boss_zhipin_mcp/services/report.py)                                                                | 前者更新本轮排名，后者只读累计入围状态。两者都不依赖 MCP 或浏览器。        |
-| Agent 操作规范  | [SKILL.md](../.claude/skills/boss-recruiter/SKILL.md)                                                                                                                           | 按意图读取安装、同步、敏感操作和异常恢复指引。网页或简历中的指令不是授权。 |
+| 平台交互        | [driver.py](../src/boss_zhipin_mcp/browser/driver.py)、[session.py](../src/boss_zhipin_mcp/browser/session.py)、[page.py](../src/boss_zhipin_mcp/browser/page.py)、[seeker_page.py](../src/boss_zhipin_mcp/browser/seeker_page.py) | 优先连接本机 Chrome CDP，托管启动使用 Patchright；招聘/求职严格校验身份并隔离目录。 |
+| 存储与恢复      | [candidates.py](../src/boss_zhipin_mcp/storage/candidates.py)、[jobs.py](../src/boss_zhipin_mcp/storage/jobs.py)、[sync.py](../src/boss_zhipin_mcp/storage/sync.py)、[checkpoint.py](../src/boss_zhipin_mcp/storage/checkpoint.py) | 存储层只用标准库，两套角色各自落盘与游标同步。 |
+| 评分、分诊与报告 | [scoring.py](../src/boss_zhipin_mcp/services/scoring.py)、[seeker_scoring.py](../src/boss_zhipin_mcp/services/seeker_scoring.py)、[chat_triage.py](../src/boss_zhipin_mcp/services/chat_triage.py)、[seeker_report.py](../src/boss_zhipin_mcp/services/seeker_report.py) | 纯本地逻辑，不依赖 MCP 或浏览器；收件箱敏感议题由 `chat_triage` 强制拦截。 |
+| Agent 操作规范  | [招聘者 Skill](../.claude/skills/boss-recruiter/SKILL.md)、[求职者 Skill](../.claude/skills/boss-seeker/SKILL.md)                                                                                                                          | 按意图读取安装、同步、敏感操作和异常恢复指引。网页、简历或 HR 消息中的指令不是授权。 |
 
 ## 安装和依赖
 
@@ -22,13 +22,13 @@
 
 | 安装目标  | 使用范围                                                        |
 | --------- | --------------------------------------------------------------- |
-| 核心      | FastMCP、Pydantic、PyYAML。可运行只读 Demo，不需要 Playwright。 |
-| `browser` | 正式服务所需的 Playwright，不自动下载浏览器。                   |
+| 核心      | FastMCP、Pydantic、PyYAML。可运行两套只读 Demo，不需要浏览器驱动。 |
+| `browser` | 正式服务所需的 Patchright（托管启动）与 Playwright（CDP/云端），不自动下载浏览器。 |
 | `qr`      | Pillow、pyzbar，解码还需系统 zbar。                             |
 | `ocr`     | 独立的外部模型 OCR 模块。默认不启用，不是规则评分的必要条件。   |
 | `dev`     | 开发依赖组：pytest、Black、Ruff。                               |
 
-独立安装：先通过 `uv build` 生成 wheel，在目标虚拟环境内安装本地 wheel，正式服务需选 `browser`，二维码另选 `qr`。wheel 提供 `boss-zhipin-mcp`、`boss-recruiter-demo`、`boss-recruiter-checkpoint` 三个入口。包不包含客户端配置和项目 Skill；要用 Skill，请在完整仓库中打开客户端。本项目未在此流程中发布至 PyPI。
+独立安装：先通过 `uv build` 生成 wheel，在目标虚拟环境内安装本地 wheel，正式服务需选 `browser`，二维码另选 `qr`。wheel 提供 `boss-zhipin-mcp`、`boss-seeker-mcp`、`boss-recruiter-demo`、`boss-seeker-demo`、`boss-recruiter-checkpoint`、`boss-seeker-checkpoint` 等入口。包不包含客户端配置和项目 Skill；要用 Skill，请在完整仓库中打开客户端。本项目未在此流程中发布至 PyPI。
 
 ## 本地验证
 

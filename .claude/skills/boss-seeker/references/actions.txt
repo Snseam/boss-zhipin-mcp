@@ -1,0 +1,19 @@
+执行平台操作前须确认用户具备账号使用许可，且已核对范围与目标。
+
+1. 发现岗位与补全详情
+- 关键词搜岗用 `boss_seeker_search_jobs`（支持城市、经验、学历、薪资映射，未映射条件会在 `unapplied_filters` 提示）；拉个性化推荐流用 `boss_seeker_recommend_jobs`。两者均拦截明文 JSON 并去重入库，不会覆盖已沟通/已回复/已忽略状态。
+- 筛选前如需核实完整 JD、真实双休/五险一金福利或岗位是否已关闭，按 `encrypt_job_id` 调用 `boss_seeker_view_job`。
+- `boss_seeker_filter_and_score` 会写入 `match_score`、`risk_flags` 并将 Top N 标为 `shortlisted`；导出清单用 `boss_seeker_export_report`（支持 `markdown` 或离线交互式 `html`），查看单页状态优先用 `boss_seeker_query_jobs`。
+
+2. 起草与确认打招呼（严禁批量无确认发送）
+- 沟通前默认先调 `boss_seeker_draft_greeting` 或在对话中起草个性化招呼语，明确标注“尚未发送”，说明目标岗位、公司和匹配点。
+- 仅在用户明确确认目标 `encrypt_job_id`、公司/职位名称及最终文案后，才调用 `boss_seeker_greet_job` 一次。该工具受独立日上限和冷却间隔保护，且已沟通过/已忽略/已下线岗位会被阻止。结果返回 `unknown` 时禁止自动重试或自行用 `boss_seeker_update_job` 改写为 `greeted`，必须先由用户人工核实。
+
+3. Phase 2 收件箱同步、回复草拟与人工接管闸门
+- 只读同步收件箱用 `boss_seeker_sync_chats`，查看单条对话历史用 `boss_seeker_read_chat`，本地检索用 `boss_seeker_query_chats`。
+- 起草回复优先用 `boss_seeker_draft_reply` 保存本地草稿（尚未发送）。
+- 仅对非敏感的常规寒暄/简单背景确认，且经用户明确确认 `chat_id`、`expected_boss`、`expected_company` 和最终文案后，才允许调用 `boss_seeker_reply_chat`。
+- 凡涉及「约面试/笔试、谈期望薪资/报价、交换微信/手机号/邮箱、发送附件简历、确认外包或单休」的会话或回复内容，代码层会触发 `HUMAN_TAKEOVER_REQUIRED` 强制阻断，必须由用户本人在 BOSS 客户端或浏览器亲自处理，不得改写话术绕过。
+
+4. 删除本地岗位记录（两阶段预览确认）
+- 仅接受单一条件：`encrypt_job_ids`、`status` 或 `before_date`（YYYY-MM-DD，不含当天）。首次调用 `boss_seeker_clear_jobs` 不传 `confirmation_token`，汇报 `matched` 数量及不可恢复性后停下等待用户明确二次确认；确认后 5 分钟内以完全相同的条件与单次令牌提交一次。删除后旧同步游标失效。
