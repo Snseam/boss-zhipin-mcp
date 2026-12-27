@@ -1,8 +1,9 @@
 import asyncio
 
-from playwright.async_api import Error as PlaywrightError
-
+from .driver import driver_errors
 from .page import RecruiterPage
+
+BrowserError = driver_errors() or (RuntimeError,)
 
 
 class CandidateContact(RecruiterPage):
@@ -96,7 +97,7 @@ class CandidateContact(RecruiterPage):
             else:
                 await self.browser.random_delay()
             await self._fill_verified_chat(expected, message, by_index)
-        except (PlaywrightError, RuntimeError, TimeoutError):
+        except (*BrowserError, RuntimeError, TimeoutError):
             return unknown
         return unknown
 

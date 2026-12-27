@@ -6,9 +6,10 @@ import logging
 import os
 import tempfile
 
-from playwright.async_api import Error as PlaywrightError
-
+from .driver import driver_errors
 from .page import RecruiterPage
+
+BrowserError = driver_errors() or (RuntimeError,)
 
 _QR_DEPS = None
 
@@ -52,7 +53,7 @@ class ResumeReader(RecruiterPage):
             )
             if close and await close.is_visible():
                 await close.click(timeout=2000)
-        except PlaywrightError:
+        except BrowserError:
             log.warning("Resume dialog could not be closed. Check it manually.")
 
     async def _find_share_icon_position(self, resume_frame) -> tuple[int, int] | None:
@@ -123,7 +124,7 @@ class ResumeReader(RecruiterPage):
                     "error": "share_panel_open",
                     "message": "无法确认分享面板已关闭，已停止。请人工核对并关闭面板。",
                 }
-            except (PlaywrightError, OSError, ValueError, RuntimeError):
+            except (*BrowserError, OSError, ValueError, RuntimeError):
                 log.warning(
                     "Share link unavailable; check the original profile manually."
                 )
@@ -275,7 +276,7 @@ class ResumeReader(RecruiterPage):
                 await panels[0].wait_for_element_state("hidden", timeout=2000)
             if await page.query_selector(SHARE_MARKERS):
                 raise SharePanelBlocked
-        except (PlaywrightError, RuntimeError, OSError) as exc:
+        except (*BrowserError, RuntimeError, OSError) as exc:
             raise SharePanelBlocked from exc
 
     async def _read_share_card(self, p, index):
@@ -333,6 +334,6 @@ class ResumeReader(RecruiterPage):
             body = await p.query_selector("body")
             if body:
                 resume["full_text"] = (await body.inner_text())[:5000]
-        except PlaywrightError:
+        except BrowserError:
             resume["error"] = "无法读取简历，请核对当前页面。"
         return resume

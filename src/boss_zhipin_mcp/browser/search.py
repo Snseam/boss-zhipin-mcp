@@ -8,10 +8,8 @@ import tempfile
 import time
 from datetime import date
 
-from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-
 from .. import config as config_mod
+from .driver import driver_errors, timeout_errors
 from .page import (
     SEARCH_MENU_SELECTOR,
     LoginRequiredError,
@@ -21,6 +19,8 @@ from .page import (
 from .session import BossBrowser, is_boss_url
 
 log = logging.getLogger(__name__)
+BrowserError = driver_errors() or (RuntimeError,)
+BrowserTimeoutError = timeout_errors() or (TimeoutError,)
 SCREENSHOT_DIR = os.path.join(tempfile.gettempdir(), "boss-recruiter-screenshots")
 SEARCH_THROTTLE_FILE = os.path.join(SCREENSHOT_DIR, "search_throttle.json")
 
@@ -346,7 +346,7 @@ class CandidateSearch(RecruiterPage):
     async def _cards_available(self, page, frame, field, keyword):
         try:
             await frame.wait_for_selector("li.geek-info-card", timeout=10000)
-        except PlaywrightTimeoutError:
+        except BrowserTimeoutError:
             await self._check_page(page)
             if not self._is_frame_alive(frame) or await field.input_value() != keyword:
                 raise
@@ -388,7 +388,7 @@ class CandidateSearch(RecruiterPage):
             return
         try:
             data = await response.json()
-        except (PlaywrightError, ValueError):
+        except (*BrowserError, ValueError):
             return
         if not isinstance(data, dict):
             return

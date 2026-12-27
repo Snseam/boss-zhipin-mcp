@@ -1,4 +1,4 @@
-"""Playwright browser management — connects to existing Chrome via CDP."""
+"""Browser management — external CDP attachment or Patchright managed persistent context."""
 
 import asyncio
 import json
@@ -9,21 +9,41 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
-from playwright.async_api import Error as PlaywrightError
+try:
+    from playwright.async_api import (
+        Browser,
+        BrowserContext,
+        Page,
+        async_playwright,
+    )
+except ImportError:
+    from patchright.async_api import (
+        Browser,
+        BrowserContext,
+        Page,
+        async_playwright,
+    )
+
+try:
+    from patchright.async_api import async_playwright as async_patchright
+except ImportError:
+    async_patchright = None
 
 from ..config import BOSS_BASE_URL, MAX_DELAY, MIN_DELAY
 from ..diagnostics import find_system_chrome, local_cdp, probe_cdp
 from ..paths import data_dir
+from .driver import driver_errors
 from .urls import is_boss_url
 
 log = logging.getLogger("boss-browser")
+BrowserError = driver_errors() or (RuntimeError,)
+ROLES = frozenset(("recruiter", "seeker"))
 
 
 def _page_url(page):
     try:
         return "" if page is None or page.is_closed() else page.url or ""
-    except PlaywrightError:
+    except BrowserError:
         return ""
 
 
@@ -57,10 +77,24 @@ def _save_verification(image):
         return stream.name
 
 
-class BossBrowser:
-    """Use a local Chrome endpoint or a dedicated persistent browser context."""
+def _cdp_env_configured(role: str) -> bool:
+    if role == "seeker":
+        return bool(os.getenv("BOSS_SEEKER_CDP_URL"))
+    return bool(os.getenv("BOSS_CDP_URL"))
 
-    def __init__(self, root=None):
+
+def _driver_label(factory) -> str:
+    mod = getattr(factory, "__module__", "") or ""
+    return "patchright" if mod.startswith("patchright") else "playwright"
+
+
+class BossBrowser:
+    """Attach to an existing local CDP Chrome or launch a Patchright persistent context."""
+
+    def __init__(self, root=None, *, role: str = "recruiter"):
+        if role not in ROLES:
+            raise ValueError(f"Unsupported browser role: {role!r}")
+        self.role = role
         self.root = root or data_dir()
         self.cookie_file = self.root / "cookies" / "boss_cookies.json"
         self._playwright = None
@@ -68,6 +102,7 @@ class BossBrowser:
         self._context: BrowserContext | None = None
         self._page: Page | None = None
         self.connection_mode: str = "disconnected"
+        self.driver_name: str = "none"
 
     @staticmethod
     def _ensure_no_proxy_localhost():
@@ -87,52 +122,37 @@ class BossBrowser:
 
     async def launch(self):
         self._ensure_no_proxy_localhost()
-        address = local_cdp()
+        if self._playwright is not None:
+            await self.close()
+        address = local_cdp(role=self.role)
         if not address:
-            raise RuntimeError("请将 BOSS_CDP_URL 配置为本机 HTTP 调试地址。")
-        self._playwright = await async_playwright().start()
+            env_name = (
+                "BOSS_SEEKER_CDP_URL" if self.role == "seeker" else "BOSS_CDP_URL"
+            )
+            raise RuntimeError(f"请将 {env_name} 配置为本机 HTTP 调试地址。")
+        explicit_cdp = _cdp_env_configured(self.role)
         try:
             endpoint = await asyncio.to_thread(probe_cdp, *address)
-            if not endpoint and not os.getenv("BOSS_CDP_URL"):
-                endpoint = await self._launch_system_chrome()
-            if endpoint and await self._try_cdp_connect(endpoint):
-                self.connection_mode = "cdp"
+            if endpoint and await self._connect_cdp_endpoint(endpoint):
                 return
-            if os.getenv("BOSS_CDP_URL"):
+            if explicit_cdp:
                 raise RuntimeError("指定的本机调试端点不可用，请检查端口。")
             await self._launch_new_browser()
         finally:
             if self._page is None:
                 await self.close()
 
-    async def _launch_system_chrome(self):
-        chrome_path = find_system_chrome()
-        if not chrome_path:
-            return None
-        profile_dir = str(self.root / "chrome-profile")
-        try:
-            process = await asyncio.create_subprocess_exec(
-                chrome_path,
-                "--remote-debugging-port=9222",
-                f"--user-data-dir={profile_dir}",
-                "--no-first-run",
-                "--no-default-browser-check",
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-        except OSError:
-            log.warning(
-                "Could not start Chrome. Check the browser executable and profile permissions."
-            )
-            return None
-        for _ in range(60):
-            await asyncio.sleep(0.25)
-            endpoint = await asyncio.to_thread(probe_cdp, "127.0.0.1", 9222)
-            if endpoint:
-                return endpoint
-            if process.returncode is not None:
-                break
-        return None
+    async def _connect_cdp_endpoint(self, endpoint: str) -> bool:
+        self._playwright = await async_playwright().start()
+        if await self._try_cdp_connect(endpoint):
+            self.connection_mode = "cdp"
+            self.driver_name = _driver_label(async_playwright)
+            return True
+        driver = self._playwright
+        self._playwright = None
+        if driver:
+            await driver.stop()
+        return False
 
     async def _try_cdp_connect(self, url: str) -> bool:
         """Try to connect to Chrome via CDP at the given URL."""
@@ -145,7 +165,7 @@ class BossBrowser:
                 self._context = contexts[0]
                 pages = self._context.pages
                 self._page = (
-                    self._select_best_page(pages) or await self._context.new_page()
+                    self._select_role_page(pages) or await self._context.new_page()
                 )
             else:
                 self._context = await self._browser.new_context(
@@ -154,7 +174,7 @@ class BossBrowser:
                 )
                 self._page = await self._context.new_page()
             return True
-        except (PlaywrightError, OSError):
+        except (*BrowserError, OSError):
             self._browser = self._context = self._page = None
             log.warning("Local Chrome connection failed. Check the debugging port.")
             return False
@@ -169,12 +189,12 @@ class BossBrowser:
 
     @classmethod
     def _is_login_url(cls, url: str) -> bool:
-        lower = (url or "").lower()
-        if not lower or cls._is_verification_url(lower):
+        if not url or cls._is_verification_url(url):
             return False
-        return any(
-            kw in lower for kw in ("login.zhipin.com", "/web/user", "bticket", "/login")
-        )
+        parsed = urlsplit(url.lower())
+        if parsed.hostname == "login.zhipin.com":
+            return True
+        return any(kw in parsed.path for kw in ("/web/user", "/bticket", "/login"))
 
     @classmethod
     def _is_recruiter_url(cls, url: str) -> bool:
@@ -187,57 +207,103 @@ class BossBrowser:
         return urlsplit(url).path.startswith(("/web/chat/", "/web/boss/"))
 
     @classmethod
+    def _is_seeker_url(cls, url: str) -> bool:
+        if (
+            not is_boss_url(url)
+            or cls._is_login_url(url)
+            or cls._is_verification_url(url)
+        ):
+            return False
+        path = urlsplit(url).path
+        return path == "/web/geek" or path.startswith(("/web/geek/", "/job_detail/"))
+
+    def _is_role_url(self, url: str) -> bool:
+        if self.role == "seeker":
+            return self._is_seeker_url(url)
+        return self._is_recruiter_url(url)
+
+    def _is_opposite_role_url(self, url: str) -> bool:
+        if self.role == "seeker":
+            return self._is_recruiter_url(url)
+        return self._is_seeker_url(url)
+
+    @classmethod
     def _select_best_page(cls, pages: list[Page]) -> Page | None:
+        return cls._select_page_for_role(pages, "recruiter")
+
+    @classmethod
+    def _select_page_for_role(cls, pages: list[Page], role: str) -> Page | None:
+        matcher = cls._is_seeker_url if role == "seeker" else cls._is_recruiter_url
         fallback = None
         for candidate in pages:
             url = _page_url(candidate)
-            if cls._is_recruiter_url(url):
+            if matcher(url):
                 return candidate
             if is_boss_url(url) and fallback is None:
                 fallback = candidate
         return fallback
 
+    def _select_role_page(self, pages: list[Page]) -> Page | None:
+        return self._select_page_for_role(pages, self.role)
+
     async def _launch_new_browser(self):
+        """Launch a managed persistent browser context via Patchright."""
+        if async_patchright is None:
+            raise RuntimeError(
+                "托管启动浏览器需要 Patchright，请运行 install.py 或安装 browser 扩展。"
+            )
         profile_dir = str(self.root / "chrome-profile")
         os.makedirs(profile_dir, mode=0o700, exist_ok=True)
+        self._playwright = await async_patchright().start()
         launch_kwargs = {
             "headless": False,
-            "viewport": {"width": 1440, "height": 900},
+            "no_viewport": True,
             "locale": "zh-CN",
-            "args": ["--no-first-run", "--no-default-browser-check"],
         }
+        chrome_override = os.getenv("BOSS_CHROME_PATH", "").strip()
+        primary_extra = (
+            {"executable_path": chrome_override}
+            if chrome_override and find_system_chrome() == chrome_override
+            else {"channel": "chrome"}
+        )
         try:
             self._context = await self._playwright.chromium.launch_persistent_context(
                 profile_dir,
-                channel="chrome",
+                **primary_extra,
                 **launch_kwargs,
             )
-            self.connection_mode = "persistent_chrome"
-        except PlaywrightError:
-            log.warning("Chrome unavailable. Check the installation; trying Chromium.")
+            self.connection_mode = "patchright_chrome"
+        except BrowserError:
+            log.warning(
+                "Chrome unavailable for Patchright. Trying Patchright Chromium."
+            )
             self._context = await self._playwright.chromium.launch_persistent_context(
                 profile_dir,
                 **launch_kwargs,
             )
-            self.connection_mode = "persistent_chromium"
+            self.connection_mode = "patchright_chromium"
 
+        self.driver_name = "patchright"
         self._browser = getattr(self._context, "browser", None)
         await self._load_cookies()
         pages = self._context.pages
-        self._page = self._select_best_page(pages) or await self._context.new_page()
+        self._page = self._select_role_page(pages) or await self._context.new_page()
 
     async def close(self):
-        """Disconnect (does NOT close the user's Chrome)."""
+        """Disconnect (does NOT close the user's external CDP Chrome)."""
         try:
-            if self._context and self.connection_mode.startswith("persistent_"):
+            if self._context and self.connection_mode.startswith(
+                ("persistent_", "patchright_")
+            ):
                 await self._save_cookies()
                 await self._context.close()
-        except PlaywrightError:
+        except BrowserError:
             log.warning("Could not close the managed context. Check Chrome manually.")
         finally:
             driver = self._playwright
             self._playwright = self._browser = self._context = self._page = None
             self.connection_mode = "disconnected"
+            self.driver_name = "none"
             if driver:
                 await driver.stop()
 
@@ -245,7 +311,8 @@ class BossBrowser:
     def page(self) -> Page:
         url = _page_url(self._page)
         if url != "about:blank" and not is_boss_url(url):
-            raise RuntimeError("当前标签页不可用，请重新连接 BOSS 招聘者页面。")
+            role_label = "求职者" if self.role == "seeker" else "招聘者"
+            raise RuntimeError(f"当前标签页不可用，请重新连接 BOSS {role_label}页面。")
         return self._page
 
     @property
@@ -255,23 +322,25 @@ class BossBrowser:
             return (url == "about:blank" or is_boss_url(url)) and (
                 self._browser is None or self._browser.is_connected()
             )
-        except PlaywrightError:
+        except BrowserError:
             return False
 
-    def recover_recruiter_page(self):
+    def recover_role_page(self):
         if not self._context or (self._browser and not self._browser.is_connected()):
             return False
         matches = [
-            page
-            for page in self._context.pages
-            if self._is_recruiter_url(_page_url(page))
+            page for page in self._context.pages if self._is_role_url(_page_url(page))
         ]
         if len(matches) == 1:
             self._page = matches[0]
             return True
         if matches or _page_url(self._page):
-            raise RuntimeError("无法唯一确定招聘者标签页，请手动检查浏览器。")
+            role_label = "求职者" if self.role == "seeker" else "招聘者"
+            raise RuntimeError(f"无法唯一确定{role_label}标签页，请手动检查浏览器。")
         return False
+
+    def recover_recruiter_page(self):
+        return self.recover_role_page()
 
     async def _load_cookies(self):
         """Load cookies from file when the context has no existing BOSS cookies."""
@@ -285,7 +354,7 @@ class BossBrowser:
             cookies = _boss_cookies(json.loads(raw))
             if cookies:
                 await self._context.add_cookies(cookies)
-        except (OSError, ValueError, PlaywrightError):
+        except (OSError, ValueError, *BrowserError):
             log.warning(
                 "Could not restore BOSS cookies; check file permissions or sign in manually."
             )
@@ -300,7 +369,7 @@ class BossBrowser:
                 return False
             await asyncio.to_thread(_write_cookies, self.cookie_file, scoped)
             return True
-        except (OSError, ValueError, PlaywrightError):
+        except (OSError, ValueError, *BrowserError):
             log.warning(
                 "Could not save BOSS cookies; check the directory permissions and browser connection."
             )
@@ -316,6 +385,16 @@ class BossBrowser:
                 return candidate
         return None
 
+    async def _has_opposite_role_page(self) -> bool:
+        pages = [self._page]
+        if self._context:
+            pages.extend(p for p in self._context.pages if p is not self._page)
+        for candidate in pages:
+            url = _page_url(candidate)
+            if url and self._is_opposite_role_url(url):
+                return True
+        return False
+
     async def _check_current_page_logged_in(
         self, target_page: Page | None = None
     ) -> bool:
@@ -328,17 +407,33 @@ class BossBrowser:
         ):
             return False
 
-        if not self._is_recruiter_url(lower_url):
+        if not self._is_role_url(lower_url):
             return False
+        if self.role == "seeker":
+            markers = (
+                '.nav-figure,.user-nav .label-text,a[ka="header-username"],'
+                'a[ka="header-resume"],.geek-info,.chat-container .friend-content'
+            )
+            blockers = (
+                ".login-form,.sign-form,.qr-code-box,.verify-wrap,"
+                '.slider-verify,.captcha,a[ka="header-login"],.header-login-btn,.btn-sign-switch'
+            )
+        else:
+            markers = '.menu-list,.nav-chat,dl.menu-geeksearch,a[ka="menu-geek-search"],.boss-info'
+            blockers = (
+                ".login-form,.sign-form,.qr-code-box,.verify-wrap,"
+                ".slider-verify,.captcha"
+            )
+        script = f"""() => {{
+            const visible = selector => Array.from(document.querySelectorAll(selector))
+                .some(el => el.offsetWidth > 0 && el.offsetHeight > 0);
+            if (!document.body || document.body.classList.contains('login')) return false;
+            if (visible({json.dumps(blockers)})) return false;
+            return visible({json.dumps(markers)});
+        }}"""
         try:
-            return await page.evaluate("""() => {
-                const visible = selector => Array.from(document.querySelectorAll(selector))
-                    .some(el => el.offsetWidth > 0 && el.offsetHeight > 0);
-                if (!document.body || document.body.classList.contains('login')) return false;
-                if (visible('.login-form,.sign-form,.qr-code-box,.verify-wrap,.slider-verify,.captcha')) return false;
-                return visible('.menu-list,.nav-chat,dl.menu-geeksearch,a[ka="menu-geek-search"],.boss-info');
-            }""") is True
-        except PlaywrightError:
+            return await page.evaluate(script) is True
+        except BrowserError:
             return False
 
     async def needs_verification(self) -> bool:
@@ -360,7 +455,7 @@ class BossBrowser:
                 const text = (document.body && document.body.innerText) || '';
                 return /安全验证|滑动验证|请完成验证|操作过于频繁|行为异常|访问异常/.test(text);
             }""")
-        except PlaywrightError:
+        except BrowserError:
             if not url_is_verify:
                 raise
             has_verify = True
@@ -376,7 +471,7 @@ class BossBrowser:
         try:
             image = await self.page.screenshot()
             result["screenshot"] = await asyncio.to_thread(_save_verification, image)
-        except (OSError, PlaywrightError):
+        except (OSError, *BrowserError):
             log.warning(
                 "Verification screenshot unavailable. Check the browser manually."
             )
@@ -388,6 +483,8 @@ class BossBrowser:
             return verify
         logged_page = await self._find_logged_in_page()
         if logged_page is None:
+            if await self._has_opposite_role_page():
+                return self._role_mismatch_status()
             return None
         self._page = logged_page
         saved = await self._save_cookies()
@@ -396,7 +493,27 @@ class BossBrowser:
             if saved
             else "已登录，但未保存 Cookie，请检查目录权限。"
         )
-        return {"status": "success", "message": message, "url": BOSS_BASE_URL}
+        return {
+            "status": "success",
+            "role": self.role,
+            "driver": self.driver_name,
+            "connection_mode": self.connection_mode,
+            "message": message,
+            "url": BOSS_BASE_URL,
+        }
+
+    def _role_mismatch_status(self) -> dict:
+        if self.role == "seeker":
+            return {
+                "status": "error",
+                "error": "role_mismatch",
+                "message": "当前登录的是招聘者（BOSS）身份，请在 BOSS 直聘 App「我的 -> 设置 -> 切换身份」切换为牛人（求职者）后再试。",
+            }
+        return {
+            "status": "error",
+            "error": "role_mismatch",
+            "message": "当前登录的是求职者（牛人）身份，请在 BOSS 直聘 App 切换为招聘者（BOSS）后再试。",
+        }
 
     async def login(self, poll_interval: float = 2.0, max_polls: int = 90) -> dict:
         status = await self._login_status()
