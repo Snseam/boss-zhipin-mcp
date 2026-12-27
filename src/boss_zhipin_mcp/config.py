@@ -12,6 +12,10 @@ log = logging.getLogger("boss-config")
 # BOSS 直聘
 BOSS_BASE_URL = "https://www.zhipin.com"
 BOSS_SEARCH_URL = "https://www.zhipin.com/web/boss/recommend"
+BOSS_GEEK_JOBS_URL = "https://www.zhipin.com/web/geek/jobs"
+BOSS_GEEK_RECOMMEND_URL = "https://www.zhipin.com/web/geek/recommend"
+BOSS_GEEK_CHAT_URL = "https://www.zhipin.com/web/geek/chat"
+BOSS_GEEK_JOB_DETAIL_URL = "https://www.zhipin.com/job_detail/{job_id}.html"
 
 # 浏览器配置
 MIN_DELAY = 2.0  # 最小随机延迟（秒）
@@ -37,3 +41,17 @@ def load_profile(path) -> dict | None:
             )
             return None
     return {}
+
+
+def load_resume(path, *, max_chars: int = 20000) -> str | None:
+    """Load optional local seeker resume text without disclosing its contents."""
+    if not os.path.exists(path):
+        return ""
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            return stream.read(max_chars)
+    except (OSError, UnicodeError):
+        log.warning(
+            "Seeker resume unavailable. Check UTF-8 encoding and file permissions."
+        )
+        return None

@@ -6,6 +6,7 @@ from functools import wraps
 
 from fastmcp.exceptions import ToolError
 
+from .browser.driver import loaded_driver_errors
 from .config import load_profile
 from .diagnostics import valid_profile
 from .errors import problem
@@ -14,20 +15,11 @@ from .storage import candidates
 from .storage.backend import FileStore
 from .storage.factory import open_database
 
-_BROWSER_MODULES = ("session", "page", "search", "resume", "contact")
+_BROWSER_MODULES = ("driver", "session", "page", "search", "resume", "contact")
 
 
 def playwright_error():
-    errors = []
-    for name in ("playwright.async_api", "playwright._impl._errors"):
-        err = getattr(sys.modules.get(name), "Error", None)
-        if (
-            isinstance(err, type)
-            and issubclass(err, BaseException)
-            and err not in errors
-        ):
-            errors.append(err)
-    return tuple(errors)
+    return loaded_driver_errors()
 
 
 class BrowserActions:

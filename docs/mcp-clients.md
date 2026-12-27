@@ -1,12 +1,12 @@
 # 多平台 MCP 客户端配置指南
 
-[BOSS 直聘 MCP Server 与招聘者 Skill](../README.md) 面向招聘者。正式服务 `boss-recruiter` 默认使用本机 `stdio`，也支持本机 `streamable-http`；只读演示 `boss-recruiter-demo` 使用 `stdio`。下文列出配置示例，不代表已验证所有客户端版本。运行环境为 Python 3.12+ 和 `fastmcp>=4.2.11,<5`。
+[BOSS 直聘双角色 MCP Server 与 Skill](../README.md) 同时面向招聘者（`boss-recruiter`）与求职者（`boss-seeker`）。正式服务默认使用本机 `stdio`，也支持本机 `streamable-http`；只读演示 `boss-recruiter-demo` / `boss-seeker-demo` 使用 `stdio`。下文列出配置示例，不代表已验证所有客户端版本。运行环境为 Python 3.12+ 和 `fastmcp>=4.2.11,<5`。
 
 ## 生成本机配置
 
-在仓库根目录执行 `python3 install.py --demo --client codex`（Windows 用 `py -3`）。去掉 `--demo` 则执行正式环境自检并生成正式配置。安装过程和诊断写入 stderr，指定 `--client` 后 stdout 仅含一份 JSON 或 TOML。按下方对应章节合并，不要重定向覆盖现有配置。
+在仓库根目录执行 `python3 install.py --demo --client codex`（求职者端加 `--role seeker`，Windows 用 `py -3`）。去掉 `--demo` 则执行正式环境自检并生成正式配置。安装过程和诊断写入 stderr，指定 `--client` 后 stdout 仅含一份 JSON 或 TOML。按下方对应章节合并，不要重定向覆盖现有配置。
 
-`--client` 可取 `claude-code`、`claude-desktop`、`cursor`、`workbuddy`、`vscode`（Copilot）、`vscode-local`（旧格式）、`codex`。移动仓库后需重新生成路径。演示使用 `boss-recruiter-demo` 和两个只读工具，正式使用 `boss-recruiter` 和 17 个工具。先检查服务名，演示不要连接到正式库。
+`--client` 可取 `claude-code`、`claude-desktop`、`cursor`、`workbuddy`、`vscode`（Copilot）、`vscode-local`（旧格式）、`codex`。移动仓库后需重新生成路径。招聘者演示使用 `boss-recruiter-demo`（2 工具），正式使用 `boss-recruiter`（17 工具）；求职者演示使用 `boss-seeker-demo`（3 工具），正式使用 `boss-seeker`（19 工具，详见[求职者工具参考](seeker-tools.md)）。先检查服务名，演示不要连接到正式库。
 
 **Skill 与 MCP 分开验证**：重启客户端，在信任的本项目中检查 Claude Code 的 `/boss-recruiter` 或 Codex 的 `$boss-recruiter`，再确认 MCP 工具列表。Skill 入口按需加载同目录的 `references/`。若 Codex 找不到技能，检查 `.agents/skills/boss-recruiter` 是否为可用目录链接。Windows 等环境若检出成文本文件，可在支持符号链接的环境重新检出，或先备份占位文件，再将 `.claude/skills/boss-recruiter` 整个目录复制到该位置；手动副本需自行同步更新。安装器不会修改全局技能目录。
 
@@ -16,7 +16,7 @@
 
 以下 6 点针对正式服务。演示和本地只读查询无需启动浏览器：
 
-1. **仅限本机桌面端运行**：本服务依赖本机 Python / Playwright 环境以及本地 Chrome 的 CDP 调试端口（`localhost:9222`），无法作为纯云端无本地环境的远程 MCP 使用。
+1. **仅限本机桌面端运行**：本服务依赖本机 Python 与 Patchright / Playwright 浏览器环境，优先连接本机 Chrome CDP 调试端口（招聘者默认 `localhost:9222`，求职者默认 `localhost:9223`），未启动外部调试端口时由 Patchright 托管启动，无法作为纯云端无本地环境的远程 MCP 使用。
 2. **使用虚拟环境 Python 的绝对路径**：大多数桌面客户端启动 `stdio` 子进程时不会加载 shell 环境变量（`PATH`），`command` 请填写绝对路径：
    - macOS / Linux：`/path/to/boss-zhipin-mcp/.venv/bin/python`
    - Windows：`C:\\path\\to\\boss-zhipin-mcp\\.venv\\Scripts\\python.exe`（JSON 中反斜杠需双写）

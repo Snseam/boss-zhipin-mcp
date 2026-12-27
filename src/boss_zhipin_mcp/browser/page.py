@@ -1,10 +1,10 @@
 import logging
 
-from playwright.async_api import Error as PlaywrightError
-
+from .driver import driver_errors
 from .session import is_boss_url
 
 log = logging.getLogger(__name__)
+BrowserError = driver_errors() or (RuntimeError,)
 SEARCH_MENU_SELECTOR = 'dl.menu-geeksearch, a[ka="menu-geek-search"]'
 SEARCH_IFRAME_SELECTOR = "#searchContent iframe"
 SEARCH_FRAME_URL_KEYWORDS = ("/web/frame/search", "/web/frame/recommend")
@@ -37,7 +37,7 @@ class RecruiterPage:
                     card.querySelector('a[data-contact]')?.getAttribute('data-expect') || ''
                 );
             }""")
-        except PlaywrightError:
+        except BrowserError:
             if not self._is_frame_alive(frame):
                 self._search_frame = None
             return []
@@ -47,7 +47,7 @@ class RecruiterPage:
             return (
                 frame is not None and not frame.is_detached() and is_boss_url(frame.url)
             )
-        except PlaywrightError:
+        except BrowserError:
             return False
 
     async def _is_search_frame_usable(self, frame, require_visible=True):
@@ -60,7 +60,7 @@ class RecruiterPage:
                 return True
             search_input = await frame.query_selector("input.search-input")
             return bool(search_input and await search_input.is_visible())
-        except PlaywrightError:
+        except BrowserError:
             return False
 
     async def _find_existing_search_frame(self, p, require_visible=True):
@@ -70,7 +70,7 @@ class RecruiterPage:
         try:
             element = await p.query_selector(SEARCH_IFRAME_SELECTOR)
             primary = await element.content_frame() if element else None
-        except PlaywrightError:
+        except BrowserError:
             primary = None
         candidates = ([primary] if primary is not None else []) + [
             frame
@@ -109,7 +109,7 @@ class RecruiterPage:
                 return match ? 'text:' + match[0] : null;
             }""")
             return reason or None
-        except PlaywrightError as exc:
+        except BrowserError as exc:
             raise RuntimeError("无法核对页面状态，请检查浏览器。") from exc
 
     async def _is_login_page(self, p) -> bool:
@@ -124,7 +124,7 @@ class RecruiterPage:
             if "login" in str(body_class).lower():
                 return True
             return await p.query_selector(SEARCH_MENU_SELECTOR) is None
-        except PlaywrightError:
+        except BrowserError:
             return True
 
     async def _build_risk_control_response(self, reason: str) -> dict:
@@ -141,7 +141,7 @@ class RecruiterPage:
                 verify = await checker()
                 if isinstance(verify, dict) and verify.get("screenshot"):
                     payload["screenshot"] = verify["screenshot"]
-            except (PlaywrightError, RuntimeError, OSError):
+            except (*BrowserError, RuntimeError, OSError):
                 log.warning("Verification detected. Check the browser manually.")
         return payload
 

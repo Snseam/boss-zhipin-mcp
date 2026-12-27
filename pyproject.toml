@@ -5,21 +5,24 @@ build-backend = "uv_build"
 [project]
 name = "boss-zhipin-mcp"
 version = "3.1.0.dev0"
-description = "Local recruiter MCP tools and a read-only demo for BOSS Zhipin"
+description = "Local recruiter and job-seeker MCP tools and read-only demos for BOSS Zhipin"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = ["fastmcp>=4.2.11,<5", "pydantic>=2.12,<3", "pyyaml>=6"]
 
 [project.optional-dependencies]
-browser = ["playwright>=1.40"]
+browser = ["playwright>=1.40", "patchright>=1.50"]
 qr = ["pillow>=10", "pyzbar>=0.1.9"]
 ocr = ["anthropic>=0.30"]
 
 [project.scripts]
 boss-zhipin-mcp = "boss_zhipin_mcp.cli:main"
+boss-seeker-mcp = "boss_zhipin_mcp.cli:main_seeker"
 boss-recruiter-demo = "boss_zhipin_mcp.demo:main"
+boss-seeker-demo = "boss_zhipin_mcp.seeker_demo:main"
 boss-recruiter-checkpoint = "boss_zhipin_mcp.storage.checkpoint:main"
+boss-seeker-checkpoint = "boss_zhipin_mcp.storage.checkpoint:main_seeker"
 boss-recruiter-migrate = "boss_zhipin_mcp.storage.migrate:main"
 boss-recruiter-connector = "boss_zhipin_mcp.storage.connector:main"
 
@@ -27,7 +30,7 @@ boss-recruiter-connector = "boss_zhipin_mcp.storage.connector:main"
 dev = ["pytest>=8", "black>=25", "ruff>=0.11"]
 
 [tool.uv.build-backend]
-source-include = ["install.py", "demo.py", "checkpoint.py", "server.py", "requirements.txt", "uv.lock", "examples/search_profile.example.yaml", "deploy/postgres/requirements.txt"]
+source-include = ["install.py", "demo.py", "checkpoint.py", "server.py", "requirements.txt", "uv.lock", "examples/search_profile.example.yaml", "examples/seeker_profile.example.yaml", "examples/resume.example.md", "deploy/postgres/requirements.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

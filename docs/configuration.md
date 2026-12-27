@@ -21,18 +21,21 @@ python3 install.py --client codex
 
 | 内容                       | 正式数据目录下的路径          |
 | -------------------------- | ----------------------------- |
-| 候选人库、同步索引         | `candidates_db.json`          |
-| 岗位和规则                 | `search_profile.yaml`         |
-| 会话文件、独立 Chrome 配置 | `cookies/`、`chrome-profile/` |
-| 两个客户端的同步进度       | `.boss-checkpoints/`          |
+| 招聘者候选人库、同步索引           | `candidates_db.json`                |
+| 招聘岗位和规则                     | `search_profile.yaml`               |
+| 招聘者会话文件、独立 Chrome 配置   | `cookies/`、`chrome-profile/`       |
+| 招聘者客户端同步进度               | `.boss-checkpoints/`                |
+| 求职者岗位与收件箱库、同步索引     | `seeker/jobs_db.json`               |
+| 求职偏好与本地简历                 | `seeker/seeker_profile.yaml`、`seeker/resume.md` |
+| 求职者独立会话、浏览器与检查点     | `seeker/cookies/`、`seeker/chrome-profile/`、`seeker/.boss-checkpoints/` |
 
 截图和搜索计数可能位于系统临时目录。删除候选人不会清理截图、历史备份和另存的报告。自定义目录应由本人独占，限制读写权限。
 
 ## 搜索配置与数据保护
 
-只在已获得相应许可且需要访问平台时准备浏览器。正式服务通过 Playwright 和 Chrome DevTools Protocol（CDP）连接本机浏览器，默认检查 `127.0.0.1:9222`，未配置端点时也可尝试启动独立浏览器。其他本机端口需显式设置 `BOSS_CDP_URL`，不连接远程地址。请使用独立浏览器环境，勿向外部开放调试端口。需要 Chromium 后备环境时再运行 `.venv/bin/python -m playwright install chromium`。登录和验证由本人在本机完成。遇到登录失效、安全验证或限流时停止操作。
+只在已获得相应许可且需要访问平台时准备浏览器。正式服务优先通过 CDP 连接本机浏览器（招聘者默认 `127.0.0.1:9222`，求职者默认 `127.0.0.1:9223` 或 `BOSS_SEEKER_CDP_URL`），未启动外部调试端口时使用 **Patchright** 启动独立托管浏览器。其他本机端口需显式设置 `BOSS_CDP_URL` 或 `BOSS_SEEKER_CDP_URL`，不连接远程地址。请使用独立浏览器环境，勿向外部开放调试端口。需要 Chromium 后备环境时再运行 `.venv/bin/python -m patchright install chromium`。登录和验证由本人在本机完成。遇到登录失效、身份错配、安全验证或限流时停止操作。
 
-首次配置岗位时，将 [search_profile.example.yaml](../examples/search_profile.example.yaml) 复制到正式数据目录并命名为 `search_profile.yaml`，不要覆盖已有配置。`keywords` 定义搜索词，`filter` 和 `scoring` 影响本地规则评分，不代表把所有条件提交给平台。多关键词搜索须传入有效关键词或先配置 `keywords`。
+首次配置招聘岗位时，将 [search_profile.example.yaml](../examples/search_profile.example.yaml) 复制到正式数据目录并命名为 `search_profile.yaml`；首次配置求职偏好时，将 [seeker_profile.example.yaml](../examples/seeker_profile.example.yaml) 和 [resume.example.md](../examples/resume.example.md) 复制到 `<数据目录>/seeker/` 并分别命名为 `seeker_profile.yaml` 与 `resume.md`，不要覆盖已有配置。`keywords` 定义搜索词，`filter` 和 `scoring` 影响本地规则评分，不代表把所有条件提交给平台。多关键词搜索须传入有效关键词或先配置 `keywords`。
 
 - **本机文件**：候选人 JSON 和登录 Cookie 均未加密。Cookie 读写限制在适用于 `www.zhipin.com` 的域名范围，旧文件不会自动清理。建议使用独立浏览器配置，限制文件访问权限。
 - **客户端和模型**：即使使用摘要，仍可能包含姓名和编号。Markdown 报告、截图和调试输出也可能包含个人信息。不要将它们贴进公开 Issue 或未经授权的模型会话。

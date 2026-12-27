@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 from .paths import data_dir
 
+ROLES = frozenset(("recruiter", "seeker"))
+
 
 def _item(status, message, **details):
     return {"status": status, "message": message, **details}
@@ -36,20 +38,35 @@ def _available(module, attr):
 
 
 def _dependencies():
-    required = {
+    core = {
         "fastmcp": ("fastmcp", "FastMCP"),
-        "playwright": ("playwright.async_api", "async_playwright"),
         "pyyaml": ("yaml", "safe_load"),
         "pydantic": ("pydantic", "Field"),
     }
-    missing = [name for name, spec in required.items() if not _available(*spec)]
+    missing = [name for name, spec in core.items() if not _available(*spec)]
+    has_playwright = _available("playwright.async_api", "async_playwright")
+    has_patchright = _available("patchright.async_api", "async_playwright")
+    if not has_playwright and not has_patchright:
+        missing.extend(["playwright", "patchright"])
     if missing:
         return _item(
             "error",
             "请用 install.py 安装正式环境，或安装包含 browser 扩展的包。",
             missing=missing,
         )
-    return _item("ok", "核心依赖可以导入。")
+    if not has_patchright:
+        return _item(
+            "warning",
+            "核心依赖可用，但未安装 patchright；托管启动不可用，仅支持连接已有 Chrome CDP。",
+            patchright=False,
+            playwright=has_playwright,
+        )
+    return _item(
+        "ok",
+        "核心依赖与 Patchright 浏览器驱动可以导入。",
+        patchright=True,
+        playwright=has_playwright,
+    )
 
 
 def _search_limit(key, default, parse):
@@ -75,12 +92,29 @@ def search_limits():
     )
 
 
-def _environment():
+def seeker_greet_limits():
+    return (
+        _search_limit("BOSS_SEEKER_GREET_MIN_INTERVAL", "10", float),
+        _search_limit("BOSS_SEEKER_GREET_JITTER_MAX", "5", float),
+        _search_limit("BOSS_SEEKER_MAX_GREETS_PER_DAY", "25", int),
+    )
+
+
+def _environment(role="recruiter"):
     try:
         search_limits()
+        if role == "seeker":
+            seeker_greet_limits()
     except ValueError as exc:
         return _item("error", str(exc))
-    return _item("ok", "搜索间隔和次数上限有效。")
+    return _item(
+        "ok",
+        (
+            "搜索与打招呼节流上限有效。"
+            if role == "seeker"
+            else "搜索间隔和次数上限有效。"
+        ),
+    )
 
 
 def valid_profile(data):
@@ -116,23 +150,78 @@ def _valid_limits(data):
     return True
 
 
+def valid_seeker_profile(data):
+    if not isinstance(data, dict):
+        return False
+    sections = ("target", "filter", "scoring", "greeting")
+    if not all(isinstance(data.get(key, {}), dict) for key in sections):
+        return False
+    target = data.get("target", {})
+    flt = data.get("filter", {})
+    scoring = data.get("scoring", {})
+    term_lists = (
+        data.get("keywords", []),
+        target.get("titles", []),
+        target.get("cities", []),
+        flt.get("exclude_companies", []),
+        flt.get("exclude_keywords", []),
+        flt.get("require_welfare", []),
+        flt.get("active_levels", []),
+        scoring.get("must_skills", []),
+        scoring.get("bonus_skills", []),
+        scoring.get("preferred_stages", []),
+        scoring.get("preferred_scales", []),
+    )
+    if not all(_valid_terms(values) for values in term_lists):
+        return False
+    return _valid_seeker_bounds(target, data.get("greeting", {}))
+
+
+def _valid_seeker_bounds(target, greeting):
+    for key in ("min_salary_k", "max_salary_k"):
+        val = target.get(key)
+        if val is not None and (type(val) is not int or val <= 0):
+            return False
+    for key in ("daily_limit",):
+        val = greeting.get(key)
+        if val is not None and (type(val) is not int or val < 0):
+            return False
+    for key in ("min_interval_sec", "jitter_max_sec"):
+        val = greeting.get(key)
+        if val is not None and (
+            isinstance(val, bool)
+            or not isinstance(val, (int, float))
+            or val < 0
+            or not math.isfinite(val)
+        ):
+            return False
+    return True
+
+
+def _load_yaml_file(path):
+    import yaml
+
+    loader = getattr(yaml, "CSafeLoader", None)
+    try:
+        raw = path.read_text(encoding="utf-8")
+        return (
+            yaml.load(raw, Loader=loader)
+            if loader is not None and hasattr(yaml, "load")
+            else yaml.safe_load(raw)
+        )
+    except (yaml.YAMLError, OSError, UnicodeError) as exc:
+        raise OSError("yaml_load_failed") from exc
+
+
 def _profile(root):
     path = root / "search_profile.yaml"
     if not path.exists():
         return _item("warning", "未配置岗位，仍可查询本地库；按需复制示例配置。")
     if not _available("yaml", "safe_load"):
         return _item("skipped", "安装 PyYAML 后再检查岗位配置。")
-    import yaml
-
-    loader = getattr(yaml, "CSafeLoader", None)
     try:
-        raw = path.read_text(encoding="utf-8")
-        data = (
-            yaml.load(raw, Loader=loader)
-            if loader is not None and hasattr(yaml, "load")
-            else yaml.safe_load(raw)
-        )
-    except (yaml.YAMLError, OSError, UnicodeError):
+        data = _load_yaml_file(path)
+    except OSError:
         return _item("error", "无法读取岗位配置，请检查 YAML 语法、编码和权限。")
     if not valid_profile(data):
         return _item(
@@ -140,6 +229,43 @@ def _profile(root):
             "岗位配置无效：job.city 和 job.title 须为字符串，请同时核对关键词列表和筛选参数。",
         )
     return _item("ok", "岗位配置可读取。")
+
+
+def _seeker_profile(root):
+    path = root / "seeker" / "seeker_profile.yaml"
+    if not path.exists():
+        return _item(
+            "warning",
+            "未配置求职偏好（seeker/seeker_profile.yaml），仍可查询本地库；按需复制示例配置。",
+        )
+    if not _available("yaml", "safe_load"):
+        return _item("skipped", "安装 PyYAML 后再检查求职偏好配置。")
+    try:
+        data = _load_yaml_file(path)
+    except OSError:
+        return _item("error", "无法读取求职偏好配置，请检查 YAML 语法、编码和权限。")
+    if not valid_seeker_profile(data):
+        return _item(
+            "error",
+            "求职偏好配置无效，请核对 target、filter、scoring、keywords 与 greeting 参数。",
+        )
+    return _item("ok", "求职偏好配置可读取。")
+
+
+def _seeker_resume(root):
+    path = root / "seeker" / "resume.md"
+    if not path.exists():
+        return _item(
+            "warning",
+            "未提供本地简历（seeker/resume.md），按偏好规则仍可运行；补充后可提升匹配与草稿质量。",
+        )
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return _item("error", "无法读取 seeker/resume.md，请检查 UTF-8 编码和权限。")
+    if not text.strip():
+        return _item("warning", "seeker/resume.md 内容为空。")
+    return _item("ok", "本地简历可读取。")
 
 
 def _database(root):
@@ -186,9 +312,35 @@ def _file_database(root):
     return _item("ok", "候选人库可读取。", count=len(data["candidates"]))
 
 
-def local_cdp():
+def _seeker_database(root):
+    seeker_dir = root / "seeker"
+    path = seeker_dir / "jobs_db.json"
+    if not path.exists():
+        return _item("ok", "尚无求职岗位库，首次写入时创建。", count=0)
     try:
-        endpoint = urlsplit(os.getenv("BOSS_CDP_URL") or "http://localhost:9222")
+        from .storage.jobs import decode_jobs_snapshot
+
+        data = decode_jobs_snapshot(path.read_bytes())
+    except (ImportError, OSError, ValueError, TypeError, SyntaxError):
+        return _item("error", "无法读取求职岗位库，请检查权限、JSON 格式和备份。")
+    if path.with_suffix(".json.tmp").exists() or not os.access(seeker_dir, os.W_OK):
+        return _item(
+            "warning",
+            "求职岗位库可能无法写入，请检查目录权限和其他写入进程。",
+            count=len(data["jobs"]),
+        )
+    return _item("ok", "求职岗位库可读取。", count=len(data["jobs"]))
+
+
+def local_cdp(*, role="recruiter"):
+    if role == "seeker":
+        raw = os.getenv("BOSS_SEEKER_CDP_URL")
+        default = "http://localhost:9223"
+    else:
+        raw = os.getenv("BOSS_CDP_URL")
+        default = "http://localhost:9222"
+    try:
+        endpoint = urlsplit(raw or default)
         if endpoint.scheme != "http" or endpoint.hostname not in {
             "localhost",
             "127.0.0.1",
@@ -203,7 +355,7 @@ def local_cdp():
             return None
         return (
             "::1" if endpoint.hostname == "::1" else "127.0.0.1"
-        ), endpoint.port or 9222
+        ), endpoint.port or (9223 if role == "seeker" else 9222)
     except ValueError:
         return None
 
@@ -238,35 +390,50 @@ def probe_cdp(host, port):
         connection.close()
 
 
-def _cdp():
-    address = local_cdp()
+def _cdp(role="recruiter"):
+    address = local_cdp(role=role)
     if not address:
-        return _item("skipped", "仅支持本机 HTTP 调试地址，请核对 BOSS_CDP_URL。")
+        env_name = "BOSS_SEEKER_CDP_URL" if role == "seeker" else "BOSS_CDP_URL"
+        return _item("skipped", f"仅支持本机 HTTP 调试地址，请核对 {env_name}。")
     if probe_cdp(*address):
         return _item("ok", "本机调试端点有响应，未检查账号登录状态。")
     return _item(
-        "warning", "未找到可用的本机调试端点，请检查 Chrome；本地查询不受影响。"
+        "warning",
+        "未找到可用的本机调试端点，启动时将使用 Patchright 托管浏览器；本地查询不受影响。",
     )
 
 
-def _checks():
+def _local_checks(role):
+    try:
+        root = data_dir()
+    except (OSError, ValueError):
+        result = {
+            "profile": _item("skipped", "请核对 BOSS_DATA_DIR。"),
+            "database": _item(
+                "error", "请核对 BOSS_DATA_DIR，使用可访问的本机绝对目录。"
+            ),
+        }
+        if role == "seeker":
+            result["resume"] = _item("skipped", "请核对 BOSS_DATA_DIR。")
+        return result
+    if role == "seeker":
+        return {
+            "profile": _seeker_profile(root),
+            "resume": _seeker_resume(root),
+            "database": _seeker_database(root),
+        }
+    return {"profile": _profile(root), "database": _database(root)}
+
+
+def _checks(role="recruiter"):
     python_ok = sys.version_info >= (3, 12)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        cdp_future = pool.submit(_cdp)
+        cdp_future = pool.submit(_cdp, role)
         chrome = find_system_chrome()
         qr = _available("PIL.Image", "open") and _available("pyzbar.pyzbar", "decode")
         deps = _dependencies()
-        env = _environment()
-        try:
-            root = data_dir()
-            local = {"profile": _profile(root), "database": _database(root)}
-        except (OSError, ValueError):
-            local = {
-                "profile": _item("skipped", "请核对 BOSS_DATA_DIR。"),
-                "database": _item(
-                    "error", "请核对 BOSS_DATA_DIR，使用可访问的本机绝对目录。"
-                ),
-            }
+        env = _environment(role)
+        local = _local_checks(role)
         cdp = cdp_future.result()
     return {
         "python": (
@@ -295,26 +462,35 @@ def _checks():
     }
 
 
-def startup_check():
+def startup_check(*, role="recruiter"):
+    if role not in ROLES:
+        raise ValueError(f"Unsupported role: {role!r}")
     with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-        checks = _checks()
-    return {
-        "server": "boss-recruiter",
+        checks = _checks(role)
+    report = {
+        "server": "boss-seeker" if role == "seeker" else "boss-recruiter",
+        "role": role,
         "status": (
             "error"
             if any(row["status"] == "error" for row in checks.values())
             else "ok"
         ),
         "python": sys.version.split()[0],
+        "patchright_available": bool(checks["dependencies"].get("patchright")),
         "qr_decoder_available": checks["qr_decoder"]["status"] == "ok",
         "profile_loaded": checks["profile"]["status"] == "ok",
-        "candidates_in_db": checks["database"].get("count"),
         "checks": checks,
     }
+    if role == "seeker":
+        report["jobs_in_db"] = checks["database"].get("count")
+        report["resume_loaded"] = checks["resume"]["status"] == "ok"
+    else:
+        report["candidates_in_db"] = checks["database"].get("count")
+    return report
 
 
-def run_check():
-    report = startup_check()
+def run_check(*, role="recruiter"):
+    report = startup_check(role=role)
     sys.stderr.write(json.dumps(report, ensure_ascii=False) + "\n")
     return int(report["status"] == "error")
 
