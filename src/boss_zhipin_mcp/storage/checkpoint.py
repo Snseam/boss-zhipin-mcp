@@ -22,7 +22,9 @@ def read_cursor(path):
     return value
 
 
-def _checkpoint_name(root, client):
+def _checkpoint_name(root, client, *, role="recruiter"):
+    if role == "seeker":
+        return client
     backend = backend_name()
     if backend == "connector":
         from .connector import check_pair
@@ -33,15 +35,22 @@ def _checkpoint_name(root, client):
     return client
 
 
-def validate_progress(root, cursor, previous):
+def _open_role_db(root, *, role="recruiter"):
+    if role == "seeker":
+        from .jobs import JobDB
+
+        return JobDB(root / "jobs_db.json")
     if backend_name() == "connector":
         from .candidates import CandidateDB
         from .connector import check_pair
 
         check_pair(root, store_id(os.environ))
-        db = CandidateDB(root / "candidates_db.json")
-    else:
-        db = open_database(root, migrate_legacy=False)
+        return CandidateDB(root / "candidates_db.json")
+    return open_database(root, migrate_legacy=False)
+
+
+def validate_progress(root, cursor, previous, *, role="recruiter"):
+    db = _open_role_db(root, role=role)
     position, _, boundary = db.validate_cursor(cursor)
     if previous is None or cursor == previous:
         return
@@ -57,7 +66,7 @@ def validate_progress(root, cursor, previous):
         raise ValueError("不能回退检查点，请重新读取当前进度。")
 
 
-def save_cursor(path, cursor, previous):
+def save_cursor(path, cursor, previous, *, role="recruiter"):
     if path.parent.is_symlink():
         raise ValueError("检查点目录是符号链接，请核对 .boss-checkpoints。")
     path.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
@@ -72,7 +81,7 @@ def save_cursor(path, cursor, previous):
         with os.fdopen(fd, "w", encoding="ascii") as stream:
             if read_cursor(path) != previous:
                 raise ValueError("检查点已变化，请重新读取并用 --previous 指定原游标。")
-            validate_progress(path.parent.parent, cursor, previous)
+            validate_progress(path.parent.parent, cursor, previous, role=role)
             stream.write(cursor)
         os.replace(temp, path)
     except (ValueError, OSError):
@@ -80,21 +89,32 @@ def save_cursor(path, cursor, previous):
         raise
 
 
-def main():
+def main(argv=None, *, default_role="recruiter"):
     parser = argparse.ArgumentParser(
         description="读取或推进本项目中指定客户端的增量查询进度。"
     )
     parser.add_argument("client", choices=("claude-code", "codex"))
+    parser.add_argument(
+        "--role",
+        default=default_role,
+        choices=("recruiter", "seeker"),
+        help="角色：recruiter 或 seeker（默认 recruiter）",
+    )
     parser.add_argument("--save", help="处理完成的 cursor 或 next_cursor")
     parser.add_argument("--previous", help="更新时必须提供原游标，防止覆盖其他会话")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.previous is not None and args.save is None:
         parser.error("--previous 必须和 --save 同时使用。")
     try:
-        root = data_dir()
-        path = root / ".boss-checkpoints" / _checkpoint_name(root, args.client)
+        base = data_dir()
+        role_root = base / "seeker" if args.role == "seeker" else base
+        path = (
+            role_root
+            / ".boss-checkpoints"
+            / _checkpoint_name(role_root, args.client, role=args.role)
+        )
         if args.save is not None:
-            save_cursor(path, args.save, args.previous)
+            save_cursor(path, args.save, args.previous, role=args.role)
         print(json.dumps({"cursor": args.save or read_cursor(path)}))
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
@@ -106,6 +126,10 @@ def main():
         )
         return 1
     return 0
+
+
+def main_seeker(argv=None):
+    return main(argv, default_role="seeker")
 
 
 if __name__ == "__main__":
